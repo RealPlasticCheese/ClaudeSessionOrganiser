@@ -1,0 +1,93 @@
+name: Build packages
+
+on:
+  pull_request:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: 'Package version (major.minor.patch)'
+        type: string
+        required: true
+
+permissions:
+  contents: read
+
+env:
+  PACKAGE_VERSION: ${{ inputs.version || '0.0.0' }}
+  DOTNET_NOLOGO: '1'
+  DOTNET_CLI_TELEMETRY_OPTOUT: '1'
+
+jobs:
+  windows:
+    runs-on: windows-2025
+    steps:
+      - uses: actions/checkout@v7.0.1
+      - name: Give Git inventory tests a local branch
+        shell: pwsh
+        run: |
+          if (-not (git branch --show-current)) {
+            git switch --create package-checkout
+          }
+      - uses: actions/setup-dotnet@v6.1.0
+        with:
+          dotnet-version: 10.0.x
+      - name: Install Inno Setup compiler
+        shell: pwsh
+        run: |
+          $installer = Join-Path $env:RUNNER_TEMP 'innosetup-6.7.3.exe'
+          $compiler = Join-Path $env:RUNNER_TEMP 'cso-inno'
+          $url = 'https://github.com/jrsoftware/issrc/releases/download/is-6_7_3/innosetup-6.7.3.exe'
+          Invoke-WebRequest -Uri $url -OutFile $installer
+          if ((Get-FileHash -LiteralPath $installer -Algorithm SHA256).Hash -ne '9c73c3bae7ed48d44112a0f48e66742c00090bdb5bef71d9d3c056c66e97b732') {
+            throw 'The Inno Setup download checksum does not match.'
+          }
+          $arguments = @('/PORTABLE=1', '/CURRENTUSER', '/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART', ('/DIR="{0}"' -f $compiler))
+          $setup = Start-Process -FilePath $installer -ArgumentList $arguments -WindowStyle Hidden -Wait -PassThru
+          if ($setup.ExitCode -ne 0) { throw "Inno Setup installer failed with exit code $($setup.ExitCode)." }
+          Add-Content -LiteralPath $env:GITHUB_PATH -Value $compiler
+      - name: Test and build Windows packages
+        shell: pwsh
+        run: ./scripts/build-windows.ps1 -Version $env:PACKAGE_VERSION
+      - uses: actions/upload-artifact@v7.0.2
+        with:
+          name: windows-packages
+          path: artifacts/packages/*
+          if-no-files-found: error
+
+  linux:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v7.0.1
+      - uses: actions/setup-dotnet@v6.1.0
+        with:
+          dotnet-version: 10.0.x
+      - name: Build and test the Linux package
+        run: |
+          bash scripts/build-linux.sh "$PACKAGE_VERSION"
+          python3 scripts/test-linux-package.py "artifacts/packages/claude-session-organiser_${PACKAGE_VERSION}_amd64.deb"
+      - uses: actions/upload-artifact@v7.0.2
+        with:
+          name: linux-packages
+          path: artifacts/packages/*.deb
+          if-no-files-found: error
+
+  release:
+    if: github.event_name == 'workflow_dispatch' && github.ref_name == github.event.repository.default_branch
+    needs: [windows, linux]
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v8.0.2
+        with:
+          path: packages
+          merge-multiple: true
+      - name: Publish GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          gh release create "v$PACKAGE_VERSION" --target "$GITHUB_SHA" --generate-notes \
+            "packages/ClaudeSessionOrganiser-$PACKAGE_VERSION-win-x64.zip" \
+            "packages/ClaudeSessionOrganiser-$PACKAGE_VERSION-win-x64-setup.exe" \
+            "packages/claude-session-organiser_${PACKAGE_VERSION}_amd64.deb"

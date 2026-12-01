@@ -1,0 +1,7 @@
+[Desktop Entry]
+Type=Application
+Name=Claude Session Organiser
+Comment=Organise Claude Code sessions
+Exec=session-organiser --serve
+Terminal=true
+Categories=Development;Utility;
