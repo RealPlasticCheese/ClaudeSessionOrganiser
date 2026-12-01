@@ -1,0 +1,1391 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Claude Session Organiser</title>
+<link rel="icon" href="favicon.ico" />
+<script>
+// Seed the theme from the OS before first paint so there's no light/dark flash.
+// The saved preference (system/light/dark) is applied once the store loads.
+document.documentElement.dataset.theme =
+  matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light';
+</script>
+<style>
+:root{
+  --bg:#faf9f5; --surface:#ffffff; --surface2:#f1efe8; --surface3:#e9e7df;
+  --text:#1f1e1c; --text2:#5f5e5a; --text3:#8a8980;
+  --border:rgba(0,0,0,0.12); --border2:rgba(0,0,0,0.22);
+  --info-bg:#e6f1fb; --info-fg:#0c447c;
+  --warn-bg:#faeeda; --warn-fg:#7a3f0a;
+  /* Report section labels. Amber in both themes, but light mode can't take a
+     bright yellow on a near-white page, so it gets the deep end of the same hue. */
+  --rep-label:#8a5200;
+  /* The </> badge on the least-recently-opened card that's currently filtered in.
+     Bright yellow reads as "oldest" on the dark board; a near-white page can't
+     carry it, so light mode gets a deep red instead. */
+  --seq-stale:#b4232a;
+  /* Text on a chip filled with --seq-stale (a parked tag): white on the red. */
+  --seq-stale-ink:#ffffff;
+  /* The newest "Claude last timestamp" on screen. Blue in both themes, so it
+     stands apart from the muted grey the other timestamps sit in. */
+  --act-fresh:#4d8dff;
+  /* The committer count on a card's branch rows. Green in both themes — it marks
+     the strongest claim a row can make. */
+  --commit-fg:#1a7f37;
+  /* The border on the card a Ctrl+hovered session id names. Yellow in both themes;
+     light mode takes a deeper gold so it still shows against a white card. */
+  --sid-hover:#e0a800;
+  --radius:8px; --radius-lg:12px;
+  /* One height for every toolbar control, set by the tightest widgets we already
+     had (the theme segments and the zoom stepper): an 18px hit target inside a
+     1px pad and a hairline border. Everything else in the two toolbar rows is
+     pinned to it so the bar reads as a single band. */
+  --ctl-h:21px;
+  --font:'Segoe UI',system-ui,-apple-system,sans-serif;
+}
+/* Dark palette. Theming is driven by the data-theme attribute on <html> (set by
+   JS from the saved preference, resolving "system" against the OS), not the media
+   query directly — that's what lets the in-app toggle force light/dark. An inline
+   script in <head> seeds data-theme from the OS before first paint to avoid a flash. */
+:root[data-theme="dark"]{
+  --bg:#1f1e1c; --surface:#2b2a27; --surface2:#34332f; --surface3:#3d3c37;
+  --text:#f1efe8; --text2:#b4b2a9; --text3:#888780;
+  --border:rgba(255,255,255,0.14); --border2:rgba(255,255,255,0.28);
+  --info-bg:#0c447c; --info-fg:#cfe3fb;
+  --warn-bg:#4a2e0a; --warn-fg:#f3dcb6;
+  --rep-label:#f5c95a;
+  --seq-stale:#ffd23f;
+  --seq-stale-ink:#1f1e1c;
+  --act-fresh:#4d8dff;
+  --commit-fg:#57ab5a;
+  --sid-hover:#ffd23f;
+}
+*{box-sizing:border-box;}
+*{scrollbar-width:thin; scrollbar-color:var(--border2) transparent;}
+::-webkit-scrollbar{width:10px; height:10px;}
+::-webkit-scrollbar-track{background:transparent;}
+::-webkit-scrollbar-thumb{background:var(--border2); border-radius:6px; border:2px solid transparent; background-clip:padding-box;}
+::-webkit-scrollbar-thumb:hover{background:var(--text3); background-clip:padding-box; border:2px solid transparent;}
+::-webkit-scrollbar-corner{background:transparent;}
+html,body{margin:0; height:100%;}
+/* Deliberately tight chrome: 2px around the page and 2px between the sections
+   (.bar/.tagwrap margins) — every pixel saved is board space. The board's own
+   scrollbar gutter provides the breathing room at the bottom edge. */
+body{background:var(--bg); color:var(--text); font-family:var(--font); font-size:14px; padding:2px; overflow:hidden;}
+button{font-family:inherit; font-size:13px; color:var(--text); background:var(--surface); border:0.5px solid var(--border2); border-radius:var(--radius); padding:6px 12px; cursor:pointer; display:inline-flex; align-items:center; gap:6px;}
+button:hover{background:var(--surface2);}
+button:active{transform:scale(0.98);}
+button:disabled{opacity:0.45; cursor:default;}
+button:disabled:hover{background:var(--surface);}
+button:disabled:active{transform:none;}
+input,select,textarea{font-family:inherit; color:var(--text); background:var(--surface); border:0.5px solid var(--border2); border-radius:var(--radius); padding:6px 10px; outline:none;}
+input:focus,select:focus,textarea:focus{border-color:var(--info-fg); box-shadow:0 0 0 2px var(--info-bg);}
+.searchwrap{position:relative; display:inline-flex; align-items:center;}
+.searchwrap #search{padding-right:24px;}
+#searchclear{position:absolute; right:3px; top:50%; transform:translateY(-50%); display:flex; align-items:center; justify-content:center; width:16px; height:16px; padding:0; border:0; border-radius:50%; background:var(--border2); color:var(--text); font-size:13px; line-height:1; cursor:pointer;}
+#searchclear:hover{background:var(--info-fg); color:#fff;}
+.app{display:flex; flex-direction:column; height:100%;}
+.bar{background:var(--surface); border:0.5px solid var(--border2); border-radius:var(--radius); padding:8px 10px; margin-bottom:2px;}
+/* Tall enough for a whole card, because that is now what it holds — the panel
+   draws the same card the board does, notes and tags included. Still scrolls,
+   and still resizable by its bottom edge. */
+#hiddenPanel{height:33vh; min-height:80px; max-height:80vh; overflow:auto; resize:vertical;}
+/* The panel's heading row — title, count, the order dropdown and the close × —
+   stays pinned to the top of the panel while the cards scroll beneath it, so the
+   controls are in reach however far down the list you are. It pulls itself up
+   over the panel's top padding and carries that space as its own padding (and
+   the gap below as padding, not margin), so it looks as it always did unscrolled
+   and, pinned, its background leaves no strip for the cards to show through.
+   top is −8px because the sticky offset counts from inside the panel's padding;
+   −8px pins it to the panel's edge rather than 8px below it. */
+#hiddenPanel .hidhead{position:sticky; top:-8px; z-index:2; background:var(--surface); margin:-8px 0 0; padding:8px 0;}
+.row{display:flex; align-items:center; gap:8px; flex-wrap:wrap;}
+/* Toolbar rows, on a tighter metric than the rest of the app: the top row carries
+   the long sessions path and the filter row carries a lot of controls, so chrome
+   saved here is width the path and the filters get back.
+   Every control is fixed at --ctl-h with its vertical padding dropped — the flex
+   centring inside each button/label does the aligning, so the height is the only
+   thing that decides the row's depth. Scoped to direct children of the toolbar
+   rows: the same classes (.iconbtn, .segctl) are reused on cards and in dialogs,
+   which keep their own sizing. */
+.rowtop, .rowfilter{gap:6px;}
+.rowtop > button, .rowfilter > button, .toolend > button{height:var(--ctl-h); padding:0 8px; font-size:12px; gap:5px; line-height:1;}
+.rowtop > button svg.ic, .rowfilter > button svg.ic, .toolend > button svg.ic{width:14px; height:14px; vertical-align:0;}
+.rowtop input:not([type="checkbox"]), .rowfilter input:not([type="checkbox"]), .rowfilter select{height:var(--ctl-h); padding:0 8px; font-size:12px; line-height:1;}
+/* Icon-only toolbar buttons: square them off so they don't carry label padding. */
+.rowfilter > button.iconbtn, .toolend > button.iconbtn{padding:0 5px;}
+/* Inline labels that sit beside a control ("Sort:", "Recent:", "Filter:", "Theme")
+   and the checkbox label — same height, so they can't stretch the row either. */
+.rowtop .ctlgrp, .rowfilter .ctlgrp, .rowfilter > label, .toolend > label{height:var(--ctl-h);}
+.toolend{margin-left:auto; display:flex; align-items:center; gap:6px;}
+.mono{font-family:'Cascadia Code','Consolas',monospace;}
+/* Sessions-folders readout. Display-only — the folders are managed from the list a
+   click on it opens (add one, add every project, remove, copy), never typed — so it's
+   a label, not an input, sized to match the compact toolbar buttons beside it. Paths
+   are usually wider than the space we can give them, so it truncates; the tooltip
+   carries the whole list. */
+.rootlbl{flex:0 1 398px; min-width:108px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap;
+         font-size:12px; color:var(--text2); background:var(--surface2);
+         border:0.5px solid var(--border); border-radius:var(--radius);
+         height:var(--ctl-h); line-height:20px; padding:0 8px; cursor:pointer; user-select:none;}
+.rootlbl:hover{color:var(--text); border-color:var(--border2);}
+.rootlbl.empty{font-style:italic; color:var(--text3);}
+.rootlbl.copied{background:var(--info-bg); color:var(--info-fg); border-color:var(--info-fg);}
+.muted{color:var(--text2);}
+.hint{color:var(--text3); font-size:11px;}
+#status.warn{color:var(--warn-fg); background:var(--warn-bg); padding:0 6px; border-radius:6px;}
+/* Served to a browser (00-web-bridge.js): the browser's own zoom is the zoom, and
+   the connection to the host can say how it is. */
+.web-host .zoomctl{display:none;}
+.hostlink{position:fixed; z-index:10000; left:0; right:0; display:flex; justify-content:center; pointer-events:none;}
+.hostlink.down{top:8px;}
+.hostlink.superseded{top:0; bottom:0; align-items:center; background:rgba(0,0,0,0.45); pointer-events:auto;}
+.hostlink-box{pointer-events:auto; background:var(--warn-bg); color:var(--warn-fg); border:0.5px solid var(--border2); border-radius:8px; padding:8px 14px; font-size:13px; box-shadow:0 6px 24px rgba(0,0,0,0.25); max-width:min(560px,calc(100% - 32px));}
+.hostlink.superseded .hostlink-box{background:var(--surface); color:var(--text); padding:18px 20px; display:flex; flex-direction:column; gap:10px;}
+.hostlink.superseded button{align-self:flex-start;}
+/* Undo toast (E04) — bottom-left, out of the way of the board's own controls. */
+.toast{position:fixed; left:14px; bottom:40px; z-index:1300; display:none; align-items:center; gap:10px; padding:8px 12px; background:var(--surface); border:0.5px solid var(--border2); border-radius:var(--radius); box-shadow:0 8px 26px rgba(0,0,0,0.3); font-size:12px; color:var(--text);}
+.toast-undo{padding:2px 8px !important; font-size:12px; color:var(--info-fg);}
+/* Keyboard selection (E06): a visible ring for the selected card and keyboard focus only. */
+.card:focus-visible,.card.selected{outline:2px solid var(--info-fg); outline-offset:1px;}
+.card:focus:not(:focus-visible){outline:none;}
+/* The card you're working on, which an edit has taken out of the filters (updateKept):
+   kept on the board until you're done with it, and dashed so it's plain that nothing
+   else holds it there. A new item the filters leave out is kept and dashed the same
+   way, until the filters change. An
+   outline like the selection ring, so the card doesn't shift; selected as well, the
+   dashes take the selection's blue. */
+.card.kept,.card.kept:focus{outline:2px dashed var(--text2); outline-offset:1px;}
+.card.kept.selected,.card.kept:focus-visible{outline-color:var(--info-fg);}
+/* Ctrl+hover on a session id in a note (setSidHover): the card that id names gets a
+   thick yellow border. The border turns yellow and an outline flush against it
+   thickens it, so the card doesn't shift; listed after the selection ring and the
+   kept dashes so it wins over both while the pointer is on the id. */
+.card.sid-hover,.card.sid-hover:focus,.card.sid-hover:focus-visible,.card.sid-hover.selected,.card.kept.sid-hover{border-color:var(--sid-hover); outline:3px solid var(--sid-hover); outline-offset:0;}
+.find-role{flex:0 0 auto; min-width:44px; font-size:10px; text-transform:uppercase; letter-spacing:.03em; color:var(--text3); padding-top:2px;}
+.card-tokens{font-size:10px; color:var(--text3); margin-top:1px;}
+.banner{display:flex; align-items:center; gap:9px; background:var(--info-bg); color:var(--info-fg); border-radius:var(--radius); padding:9px 14px; font-size:12px; margin-bottom:2px;}
+.empty{display:flex; align-items:flex-start; gap:10px; border-radius:var(--radius); padding:11px 14px; font-size:12.5px; line-height:1.5; margin-bottom:2px;}
+.empty.info{background:var(--info-bg); color:var(--info-fg);}
+.empty.warn{background:var(--warn-bg); color:var(--warn-fg);}
+.empty svg{flex:0 0 auto; margin-top:1px;}
+.empty code{font-family:'Cascadia Code','Consolas',monospace; font-size:11.5px; padding:0 3px; border-radius:4px; background:rgba(127,127,127,0.18);}
+.empty .fix{margin-top:5px; opacity:0.92;}
+.tagwrap{background:var(--surface2); border-radius:var(--radius); padding:8px 10px; margin-bottom:2px;}
+/* The chips and the "+ new tag" input share one wrap context: #tagbar is
+   display:contents, not a nested flex box, so a chip that doesn't fit wraps on
+   its own line and the input follows it there. As a nested box the whole bar
+   counted as one flex item, so any wrap inside it pushed the input onto a line
+   of its own — two rows of vertical space with the first row half empty. */
+#tagbar{display:contents;}
+.tagwrap .row{gap:6px;}
+/* A tag chip, wherever it's drawn (the bar, a card, the tag list, the report): white
+   with black text and a black border, in either theme. The border takes a pixel of
+   the padding, so a chip is the size it always was. */
+.chip{font-size:11px; padding:1px 8px; background:#ffffff; color:#000000; border:1px solid #000; border-radius:11px; display:inline-flex; align-items:center;}
+.chip .x{cursor:pointer; margin-left:5px; opacity:0.6; font-weight:bold;}
+.chip .x:hover{opacity:1;}
+.chip .n{margin-left:4px; opacity:0.65; font-variant-numeric:tabular-nums;}
+.chip .ck{cursor:pointer; margin-right:5px; font-weight:bold; line-height:1; user-select:none;}
+.chip .ck.off{opacity:0.45;}
+.chip .ck:hover{opacity:1;}
+.chip.filtering{box-shadow:0 0 0 1.5px currentColor inset;}
+/* A crossed-out chip reads as a subtraction: same ring as an included one, but
+   dimmed with the label struck through so the two states never look alike. */
+.chip.excluding{box-shadow:0 0 0 1.5px currentColor inset; opacity:0.6;}
+.chip.excluding .lbl{text-decoration:line-through;}
+/* A chip left at 0 while a filter narrows the counts, with the ☰ menu's "Tags at 0"
+   set to Grey: kept on the bar, where Hide takes it off (refreshTagCounts). Filled
+   grey — a darker grey in the dark theme — with its black text left at full
+   strength, so it stays readable. No ring and no strike-through, so it never reads
+   as crossed. */
+.chip.unmatched{background:#d3d1ca;}
+:root[data-theme="dark"] .chip.unmatched{background:#8c8a83;}
+/* A tag parked on its card (right-click it, see isParkedCard): filled with the
+   stale-badge colour, the one its card no longer competes for. */
+.chip.parked{background:var(--seq-stale); color:var(--seq-stale-ink);}
+/* Tag-bar chips: the whole chip is the click that cycles its filter, and the
+   handle that drags it along the bar. */
+#tagbar .chip{cursor:pointer; position:relative; user-select:none;}
+#tagbar .chip.drag-tag{opacity:0.4;}
+/* A chip the other filters leave at 0 (refreshTagCounts). .chip's own display
+   would otherwise beat the browser's [hidden] rule. */
+#tagbar .chip[hidden]{display:none;}
+/* Where a dragged tag will land: a bar in the gap before or after the chip under
+   the pointer. A pseudo-element rather than a box-shadow like the columns' drop
+   marks, because a chip's box-shadow is already its filter ring. */
+#tagbar .chip.tag-drop-before::before,
+#tagbar .chip.tag-drop-after::after{content:''; position:absolute; top:1px; bottom:1px; width:2px; border-radius:1px; background:var(--info-fg);}
+#tagbar .chip.tag-drop-before::before{left:-4px;}
+#tagbar .chip.tag-drop-after::after{right:-4px;}
+.board{display:flex; gap:4px; overflow-x:auto; overflow-y:hidden; flex:1; align-items:flex-start;}
+/* The board's horizontal bar is the main way across once columns overflow, so it
+   gets a fatter gutter than the app-wide thin bars — the old 8px padding-bottom
+   is folded into the gutter, so no extra vertical space is spent. The global
+   *{scrollbar-width:thin} disables ::-webkit-scrollbar styling in Chromium, so
+   both standard properties must be reset to auto here for the height to apply. */
+.board{scrollbar-width:auto; scrollbar-color:auto;}
+/* 28px gutter absorbs the page's old bottom padding too, so the drag target runs
+   nearly to the window edge. The 9px transparent border keeps the visible thumb a
+   slim 10px bar floating in the middle of that gutter — the whole 28px is live. */
+.board::-webkit-scrollbar{height:28px;}
+.board::-webkit-scrollbar-track{background:transparent;}
+.board::-webkit-scrollbar-thumb{background:var(--border2); border-radius:14px; border:9px solid transparent; background-clip:padding-box;}
+.board::-webkit-scrollbar-thumb:hover{background:var(--text3); background-clip:padding-box; border:9px solid transparent;}
+/* A "stack" is one horizontal slot on the board holding one or more buckets
+   arranged vertically. Its flex-basis is the shared column width; the buckets
+   inside share the available height. The 245px fallback basis here is
+   widthForLanes(1) — JS overrides it with the real width on every render, so it
+   only shows for the instant before the first render. */
+.stack{position:relative; flex:0 0 245px; min-width:0; max-height:100%; display:flex; flex-direction:column; gap:4px;}
+/* A bucket is sized to its content (grow:0) but shrinks (shrink:1) when the
+   buckets stacked in one column can't all fit — then each one's card list scrolls.
+   A lone bucket therefore looks exactly as it did before stacks existed. The
+   min-height keeps a shrunken bucket usable (roughly a header plus one card)
+   instead of letting flex crush it to a sliver. */
+.col{position:relative; width:100%; flex:0 1 auto; min-height:0; overflow:hidden; background:var(--surface2); border-radius:var(--radius-lg); padding:3px; display:flex; flex-direction:column;}
+/* Only buckets sharing a stack get the floor — a lone bucket stays content-sized
+   (an empty one stays short). An empty stacked bucket has no cards to keep
+   reachable, so it too stays content-sized (just its header) rather than
+   reserving 170px of dead space. */
+.col.stacked:not(.collapsed):not(.no-cards){min-height:170px;}
+/* A collapsed bucket is just its header bar and never shrinks. */
+.col.collapsed{flex:0 0 auto; min-height:0;}
+/* The buckets live in an inner wrapper that scrolls if the stacked buckets
+   (at their min heights) still can't fit the viewport — so a deep stack's lower
+   buckets stay reachable. The resize handle stays on .stack, outside the
+   scroller, so its -4px overhang isn't clipped. */
+.stack-cols{display:flex; flex-direction:column; gap:4px; min-height:0; max-height:100%; overflow-y:auto; overflow-x:hidden;}
+/* Drag-resize handle, sitting in the gap to the stack's right. Hold Ctrl while
+   dragging to resize every column together; double-click to reset to default. */
+.col-resize{position:absolute; top:0; right:-4px; width:8px; height:100%; cursor:col-resize; z-index:5;}
+.col-resize::after{content:""; position:absolute; top:8px; bottom:8px; left:50%; width:2px; transform:translateX(-50%); border-radius:2px; background:transparent;}
+.col-resize:hover::after,.col-resize.active::after{background:var(--info-fg);}
+body.col-resizing{cursor:col-resize !important;}
+.col.drag{outline:2px dashed var(--info-fg); outline-offset:-2px;}
+.col.drag-col{opacity:0.4;}
+/* Bucket-drag drop indicators. Column placement shows a vertical bar on the
+   stack's left/right edge ("this bucket becomes its own column here"); stacking
+   shows a horizontal bar across the target bucket's top/bottom edge ("this
+   bucket lands above/below that one"). */
+.drop-col-before{box-shadow:-3px 0 0 -1px var(--info-fg);}
+.drop-col-after{box-shadow:3px 0 0 -1px var(--info-fg);}
+.drop-row-before{box-shadow:0 -3px 0 -1px var(--info-fg);}
+.drop-row-after{box-shadow:0 3px 0 -1px var(--info-fg);}
+.col-head{display:flex; align-items:center; gap:1px; margin-bottom:8px; flex:0 0 auto;}
+.col-grip{cursor:grab; color:var(--text3); padding:0 1px; font-size:13px; line-height:1; user-select:none; flex:0 0 auto;}
+.col-grip:hover{color:var(--text);}
+.col-grip:active{cursor:grabbing;}
+.col-title{font-size:13px; font-weight:600; flex:1; min-width:0; background:transparent; border:none; padding:3px 2px; border-radius:6px; box-shadow:none;}
+.col-title:focus{background:var(--surface); box-shadow:none;}
+/* The bucket holding the oldest </> badge on screen takes the badge's tint, so
+   the column to look in stands out before you find the card itself — and the one
+   holding <1/> goes blue. Same blue as the newest timestamp: the <1/> button's own
+   --info-fg is a pale tint that would read as plain white text on a title. */
+.col-title.stale{color:var(--seq-stale);}
+.col-title.recent{color:var(--act-fresh);}
+.count{font-size:11px; color:var(--text3); background:var(--surface); border-radius:10px; padding:1px 8px; cursor:pointer; user-select:none;}
+/* When a bucket has any visible (non-filtered) cards, the visible tally (the number
+   outside the brackets) lights up kermit-the-frog fluro green. */
+.count .shown.has-cards{color:#39ff14;}
+/* Press-and-hold peek: while held the badge lights up, and after release it carries
+   the "3..." countdown until the filtered-out cards fold away again. */
+.count.peeking{color:var(--text); box-shadow:0 0 0 1.5px #39ff14 inset;}
+.iconbtn{background:none; border:none; padding:3px; color:var(--text3); border-radius:6px;}
+.col-collapse,.col-report{flex:0 0 auto; display:flex; align-items:center;}
+.col-collapse .ic,.col-report .ic{width:14px; height:14px; vertical-align:0;}
+/* Header buttons (report, chevron, delete ✕) sit shoulder to shoulder — the 1px
+   flex gap is the only spacing, so their own horizontal padding stays at 1px. */
+.col-head .iconbtn{padding:2px 1px;}
+.iconbtn:hover{color:var(--text); background:var(--surface);}
+.newrow{display:flex; gap:6px; margin-bottom:8px;}
+.newrow .newsession-btn,.newrow .newitem-btn{flex:1; width:auto; margin-bottom:0; padding:5px 4px; gap:3px; white-space:nowrap;}
+.newrow .ic{width:13px; height:13px;}
+.newsession-btn{width:100%; justify-content:center; margin-bottom:8px; font-size:12px; border-style:dashed; color:var(--info-fg); border-color:var(--info-fg); background:var(--info-bg);}
+.newsession-btn:hover{background:var(--info-fg); color:var(--surface);}
+.newsession-btn svg{stroke:currentColor;}
+/* Non-Claude item launcher — neutral/muted so it reads as the "lighter" cousin
+   of the (blue) New session button. */
+.newitem-btn{justify-content:center; font-size:12px; border-style:dashed; color:var(--text2); border-color:var(--border2); background:var(--surface);}
+.newitem-btn:hover{background:var(--surface3); color:var(--text);}
+.newitem-btn svg{stroke:currentColor;}
+.cards{overflow-y:auto; overflow-x:hidden; flex:1; min-height:0; padding-right:2px;}
+/* Lanes. Cards stretch and shrink with the column as it's drag-resized, but the
+   moment another card at the minimum width would fit beside them, the list splits
+   into a new lane (and merges back on the way down) — so a wide column buys more
+   cards, not ever-wider ones. Lanes share the width equally (flex:1, not a fixed
+   width — that also absorbs whatever the scrollbar takes, so the last lane can
+   never be clipped by overflow-x:hidden). .cards stays the single scroll
+   container: all lanes scroll together. */
+.cards.laned{display:flex; flex-direction:row; align-items:flex-start; gap:8px;}
+.lane{flex:1 1 0; min-width:0;}
+.card{background:var(--surface); border:0.5px solid var(--border); border-radius:var(--radius); padding:8px 10px; margin-bottom:8px; cursor:grab; font-size:12px;}
+/* Non-Claude item card — theme-aware so it's distinct from the session cards
+   while keeping its text readable. Light mode: a mid grey with the (dark-text)
+   light palette re-asserted and the muted tones darkened for contrast on the
+   grey. Dark mode (override below): near-black with the light-text dark palette. */
+.card.nonclaude{
+  background:#c3c3c0; border-style:dashed;
+  --surface:#ffffff; --surface2:#eceae3; --surface3:#dedcd4;
+  --text:#1a1a18; --text2:#46453f; --text3:#5c5b54;
+  --border:rgba(0,0,0,0.18); --border2:rgba(0,0,0,0.32);
+  --info-bg:#e6f1fb; --info-fg:#0c447c;
+  border-color:var(--border2);
+}
+:root[data-theme="dark"] .card.nonclaude{
+  background:#0F0F0F;
+  --surface:#2b2a27; --surface2:#34332f; --surface3:#3d3c37;
+  --text:#f1efe8; --text2:#c9c7be; --text3:#9a988f;
+  --border:rgba(255,255,255,0.14); --border2:rgba(255,255,255,0.30);
+  --info-bg:#0c447c; --info-fg:#cfe3fb;
+}
+/* An item card mid-conversion: still an item, but wearing the New-session blue
+   so an in-flight conversion is obvious at a glance across the board. */
+.card.nonclaude.awaiting{border-color:var(--info-fg); border-style:solid;}
+.card-awaiting{font-size:10px; color:var(--info-fg); font-weight:600; margin-top:2px;}
+.card.dragging{opacity:0.4;}
+/* A card in the Hidden panel. Same card as on the board — same fields, tags and
+   actions — but laid out as a fixed-width tile in a wrapping row rather than a
+   column item, and not draggable: the panel has no columns to drop it into. */
+.card.hiddencard{flex:0 0 263px; margin-bottom:0; cursor:default;}
+.card-edited{font-size:10px; color:var(--text3); margin-bottom:4px;}
+.card-top{display:flex; align-items:flex-start; gap:6px;}
+.card-title{flex:1; line-height:1.4; font-weight:600; cursor:pointer;}
+.card-title:hover{color:var(--info-fg); text-decoration:underline;}
+/* A card title wears its </> badge's colour (see seqMark): the oldest badge on
+   screen yellow / red, <1/> blue. After :hover so the colour holds under the
+   pointer; the underline still says it's clickable. */
+.card-title.stale{color:var(--seq-stale);}
+.card-title.recent{color:var(--act-fresh);}
+.title-edit{flex:1; min-width:0; display:block; font-family:inherit; font-size:inherit; font-weight:600; line-height:1.4; color:var(--text); background:var(--surface); border:1px solid var(--info-fg); border-radius:4px; padding:1px 4px; outline:none; resize:none; overflow:hidden; min-height:1.4em; white-space:pre-wrap; overflow-wrap:break-word;}
+.copy-title-btn,.edit-title-btn{flex:none; align-self:flex-start; opacity:0.45; padding:1px 2px !important;}
+.copy-title-btn .ic,.edit-title-btn .ic{width:8px; height:8px; stroke-width:2.5; vertical-align:0;}
+.card:hover .copy-title-btn,.card:hover .edit-title-btn{opacity:1;}
+/* Fork-family badges in the title row: ⑂ splitting downward = forks were made
+   from this session (parent), ↳ = this session is a fork (child). Unlike the
+   hover-revealed rename/copy buttons they stay visible — they're information
+   first, button (run the family search) second. */
+.fork-badge{flex:none; align-self:flex-start; margin-top:2px; padding:0 !important; border:none; background:none; color:var(--info-fg); line-height:0; cursor:pointer;}
+.fork-badge .ic{width:12px; height:12px; stroke-width:2.4; vertical-align:0;}
+.fork-badge:hover{color:var(--text);}
+/* The checklist badge, after the fork badges and built like them: an empty box while
+   a checklist in the summary notes has a box left to tick, a ticked green one once
+   they all are. Its tooltip lists the items; a click opens them to tick (.cardmenu.cl). */
+.check-badge{flex:none; align-self:flex-start; margin-top:2px; padding:0 !important; border:none; background:none; color:var(--info-fg); line-height:0; cursor:pointer;}
+.check-badge .ic{width:12px; height:12px; stroke-width:2.4; vertical-align:0;}
+.check-badge.done{color:var(--commit-fg);}
+.check-badge:hover{color:var(--text);}
+.field-wrap{position:relative;}
+.field-wrap .desc,.field-wrap .note{padding-right:22px;}
+.field-copy{position:absolute; top:0; right:0; opacity:0; padding:1px 2px !important;}
+.field-copy .ic{width:8px; height:8px; stroke-width:2.5; vertical-align:0;}
+.card:hover .field-copy{opacity:0.45;}
+.field-copy:hover{opacity:1 !important;}
+.card-activity{font-size:10px; color:var(--text3); margin-top:2px;}
+/* The status note on a collapsed card, capped at 4 lines with an ellipsis — the
+   same cap the summary note has always had, so one long note can't push a card
+   down the column. The maximised card view is where the full text lives. */
+.desc{font-size:11px; color:var(--text2); margin-top:3px; line-height:1.4; overflow-wrap:anywhere; display:-webkit-box; -webkit-line-clamp:4; -webkit-box-orient:vertical; overflow:hidden;}
+/* Open-card editors grow to their content (see wireCard) but are capped — both
+   fields at 4 lines, matching the 4-line clamp a collapsed card shows, so opening
+   a card never changes how much of a note is on screen and one long field can't
+   stretch a card down the whole column. max-height is lines x the 1.4 line-height,
+   in em, which tracks the font size. Past the cap the textarea scrolls; the
+   maximised card view (.cardmax) is where the full text gets room. */
+.desc-edit{display:block; width:100%; font-size:11px; color:var(--text2); margin-top:3px; line-height:1.4; background:transparent; border:none; border-radius:0; padding:0; font-family:inherit; resize:none; overflow-x:hidden; overflow-y:auto; min-height:1.4em; max-height:5.6em;}
+/* The read-only face of the status note in an open card: the exact characters the
+   textarea holds, with any URLs turned into links. Metrics match .desc-edit above so
+   clicking into the field — and back out of it — doesn't shift the card. */
+.desc-view{display:block; width:100%; font-size:11px; color:var(--text2); margin-top:3px; line-height:1.4; white-space:pre-wrap; overflow-wrap:anywhere; max-height:5.6em; overflow-y:auto; cursor:text;}
+.desc-edit::placeholder{color:var(--text3); font-style:italic;}
+.desc-edit:focus{box-shadow:none; border:none; color:var(--text);}
+.chips{display:flex; flex-wrap:wrap; gap:4px; margin-top:6px; align-items:center;}
+/* "+tag ⌄" — one button, because the two it replaced (a picker and a new-tag
+   box) both cost a click before a single character could be typed. */
+.addtag-btn{font-size:11px; line-height:1; gap:1px; padding:0 4px 0 7px; height:18px; border-radius:11px; border:0.5px dashed var(--border2); background:transparent; color:var(--text2); cursor:pointer; display:inline-flex; align-items:center;}
+.addtag-btn:hover{background:var(--surface2); color:var(--text);}
+.addtag-btn .ic{width:11px; height:11px; stroke-width:2.4; vertical-align:0;}
+/* The combo the button opens: a field sized like a chip, with a chevron that
+   reopens the list beneath it once an Escape has folded it away. */
+.tagcombo{display:inline-flex; align-items:center; height:20px; padding-right:2px; border-radius:11px; border:0.5px solid var(--border2); background:var(--surface);}
+.tagcombo-input{height:18px; width:92px; font-size:11px; line-height:1; padding:0 2px 0 8px; border:0; border-radius:11px; background:transparent; color:var(--text); outline:none;}
+.tagcombo-chev{display:inline-flex; align-items:center; justify-content:center; width:16px; height:16px; padding:0; border:0; border-radius:8px; background:transparent; color:var(--text2); cursor:pointer;}
+.tagcombo-chev:hover{background:var(--surface2); color:var(--text);}
+.tagcombo-chev .ic{width:11px; height:11px; stroke-width:2.4; vertical-align:0;}
+/* The tag list floats on the body for the same reason the ⋯ menu does — the chips
+   row sits in a column that scrolls and clips, and would cut a child popup off. */
+.taglist{position:fixed; z-index:1250; min-width:150px; max-width:min(320px,90vw); max-height:min(50vh,320px); overflow-y:auto; padding:4px; display:none; background:var(--surface); border:0.5px solid var(--border2); border-radius:var(--radius); box-shadow:0 8px 26px rgba(0,0,0,0.3);}
+.taglist-item{display:flex; align-items:center; gap:7px; width:100%; padding:3px 6px; border:0; border-radius:6px; background:none; text-align:left; white-space:nowrap; cursor:pointer;}
+.taglist-item:hover,.taglist-item.hi{background:var(--surface2);}
+.taglist-item .chip{pointer-events:none;}
+.taglist-new{font-size:11px; color:var(--text3); font-style:italic;}
+.taglist-empty{font-size:11px; color:var(--text3); padding:5px 7px; white-space:nowrap;}
+.note{font-size:11px; color:var(--text2); margin-top:6px; line-height:1.4; border-left:2px solid var(--border2); padding-left:8px; white-space:pre-wrap; overflow-wrap:anywhere; display:-webkit-box; -webkit-line-clamp:4; -webkit-box-orient:vertical; overflow:hidden;}
+.note-edit{display:block; width:100%; font-size:11px; color:var(--text2); margin-top:6px; line-height:1.4; background:transparent; border:none; border-left:2px solid var(--border2); border-radius:0; padding:0 0 0 8px; font-family:inherit; resize:none; overflow-x:hidden; overflow-y:auto; min-height:1.4em; max-height:5.6em;}
+.note-edit::placeholder{color:var(--text3); font-style:italic;}
+/* The summary notes' read-only face in an open card, matching .note-edit above line
+   for line — quote bar, indent and 4-line cap included — so clicking into the field
+   and back out of it doesn't move anything. (The maximised card's .note-view is the
+   rendered-Markdown box; it overrides all of this — see .cardmax-notes .note-view.) */
+.note-view{display:block; width:100%; font-size:11px; color:var(--text2); margin-top:6px; line-height:1.4; border-left:2px solid var(--border2); padding-left:8px; white-space:pre-wrap; overflow-wrap:anywhere; max-height:5.6em; overflow-y:auto; cursor:text;}
+.desc.placeholder, .note.placeholder, .desc-view.placeholder, .note-view.placeholder{color:var(--text3); font-style:italic;}
+/* A draggable card's text can't be selected — Chromium makes it user-select:none — and
+   switching draggable off on the press (wireCard) comes too late for that press. An
+   open card's read-only fields are text to select, copy and format, so they say so. */
+.card .desc-view,.card .note-view{user-select:text;}
+.note-edit:focus{box-shadow:none; border-left-color:var(--info-fg); color:var(--text);}
+.editor{margin-top:8px; padding-top:8px; border-top:0.5px solid var(--border);}
+.editor label{font-size:11px; color:var(--text2); display:block; margin:8px 0 4px;}
+.editor input,.editor textarea,.editor select{width:100%; font-size:12px;}
+.editor textarea{min-height:58px; resize:vertical;}
+.card-actions{display:flex; flex-wrap:wrap; gap:6px; margin-top:8px; align-items:center;}
+.card-actions button{padding:4px 9px; font-size:11px;}
+.iconbtn-card{padding:3px 6px !important; color:var(--text2); background:var(--surface2); border:0.5px solid var(--border); line-height:0;}
+.iconbtn-card:hover{color:var(--text); background:var(--surface3);}
+.iconbtn-card.active{color:var(--info-fg); background:var(--info-bg); border-color:var(--info-fg);}
+.iconbtn-card.active:hover{color:var(--info-fg); background:var(--info-bg);}
+/* Destructive action (a hidden card's Delete) — neutral until you reach for it. */
+.iconbtn-card.danger:hover{color:var(--warn-fg); border-color:var(--warn-fg);}
+.iconbtn-card svg{width:14px; height:14px; vertical-align:0;}
+/* Sequence badge on the </> resume button: <1/> = most recently opened, up to <9/>.
+   Sized to match the 14px SVG icon so the button footprint doesn't shift. */
+.iconbtn-card .seqlabel{display:inline-block; height:14px; line-height:14px; font-family:ui-monospace,Consolas,monospace; font-size:12px; font-weight:600; letter-spacing:-0.5px; vertical-align:0;}
+/* The highest badge number still showing on the board = the card you've left
+   alone the longest of the ones you're looking at. Highlighted so it stands out
+   without needing to scan every column. Set on the span itself so it also wins
+   over the .active button colour (when only one card is filtered in, that one
+   card is both <1/> and the oldest). */
+.iconbtn-card .seqlabel.stale{color:var(--seq-stale);}
+/* The newest badge on screen when it isn't <1/> (the parked-only view, see recentSeq):
+   blue like its title, since it has no .active button styling to pick it out. */
+.iconbtn-card .seqlabel.recent{color:var(--act-fresh);}
+/* Same idea one line down the card: the oldest "Claude last timestamp" of the
+   cards currently drawn — the session you've left alone the longest — takes the
+   same tint the oldest </> badge does, so both "oldest" signals read alike.
+   Like the badge, it skips cards with a parked tag. */
+.card-activity.stale{color:var(--seq-stale);}
+/* ...and the other end of the same range: the most recent timestamp showing. */
+.card-activity.fresh{color:var(--act-fresh);}
+.badge{margin-left:5px; background:var(--info-fg); color:var(--surface); border-radius:9px; font-size:10px; padding:0 6px;}
+svg.ic{width:16px; height:16px; stroke:currentColor; fill:none; stroke-width:2; stroke-linecap:round; stroke-linejoin:round; vertical-align:-3px;}
+/* Zoom + theme widgets sit at the far right of a crowded toolbar, so both are
+   trimmed to the smallest footprint that still leaves an 18px hit target. */
+.zoomctl{display:inline-flex; align-items:center; gap:0; background:var(--surface2); border:0.5px solid var(--border); border-radius:var(--radius); padding:1px;}
+.zoombtn{padding:0; width:18px; height:18px; justify-content:center; font-size:14px; line-height:1; border:none; background:transparent; color:var(--text2); border-radius:4px;}
+.zoombtn:hover{background:var(--surface3); color:var(--text);}
+.zoomlbl{font-size:10px; color:var(--text2); min-width:28px; text-align:center; cursor:pointer; user-select:none; font-variant-numeric:tabular-nums;}
+.zoomlbl:hover{color:var(--text);}
+.zoomsep{width:1px; align-self:stretch; margin:2px 2px; background:var(--border);}
+/* Board pager: « ‹ › » on the same trimmed metric as the zoom stepper. Disabled
+   means "already at that end of the board", so it greys rather than hides. */
+.pagectl{display:inline-flex; align-items:center; gap:0; height:var(--ctl-h); background:var(--surface2); border:0.5px solid var(--border); border-radius:var(--radius); padding:1px;}
+/* Anchored to the right-hand end of the filter row (same trick as .toolend on the
+   row above) so the pager keeps a fixed home instead of sliding about as the
+   controls to its left change width with zoom, search text and sort mode. The
+   day-filter group that follows it in the markup is wide enough to always wrap
+   onto its own line, so the auto margin has the whole tail of this line to eat. */
+.rowfilter > .pagectl{margin-left:auto;}
+.pagebtn{padding:0; width:18px; height:18px; justify-content:center; border:none; background:transparent; color:var(--text2); border-radius:4px;}
+.pagebtn svg{width:13px; height:13px; stroke:currentColor; fill:none; stroke-width:2.2; stroke-linecap:round; stroke-linejoin:round;}
+.pagebtn:hover:not(:disabled){background:var(--surface3); color:var(--text);}
+.pagebtn:disabled{opacity:0.3; cursor:default;}
+.pagesep{width:1px; align-self:stretch; margin:2px 2px; background:var(--border);}
+/* Trailing scroll runway — see updateBoardRunway. Zero-height so it can never
+   stretch the board, and flex:0 0 auto so its inline width is taken literally. */
+.board-runway{flex:0 0 auto; height:1px; pointer-events:none;}
+/* Segmented control: 1px of pad around an 18px segment lands the wrapper on
+   --ctl-h, the same box the theme (compact) variant already used. */
+.segctl{display:inline-flex; align-items:center; gap:2px; height:var(--ctl-h); background:var(--surface2); border:0.5px solid var(--border); border-radius:var(--radius); padding:1px;}
+/* Compact segment: single-letter buttons (S/L/D) on square hit targets. */
+.segctl.compact{gap:0; padding:1px;}
+.segctl.compact .segbtn{padding:0; width:18px; height:18px; justify-content:center; font-size:11px; font-weight:600; border-radius:4px;}
+/* The same row height with a word in each segment (the ☰ menu's Hide / Grey). */
+.segctl.compact.words .segbtn{width:auto; padding:0 7px;}
+/* Tiny segment: the tag bar's OR/AND switch — the same control at the chips' scale
+   (a 14px segment in 1px of pad lands the wrapper on 17px, a chip's height), so it
+   sits beside the "Tags:" label without deepening the row. */
+.segctl.tiny{gap:1px; padding:1px; height:auto;}
+.segctl.tiny .segbtn{height:14px; padding:0 5px; font-size:10px; font-weight:600; letter-spacing:.02em; border-radius:4px;}
+/* A toolbar label glued to its control: the pair wraps as one unit in the flex row,
+   so the label can never end up stranded on the line above its buttons. */
+.ctlgrp{display:inline-flex; align-items:center; gap:5px;}
+.segctl.disabled{opacity:0.4; pointer-events:none;}
+/* Two-line variant: the day/recency segments carry a "(N)" count that drops onto a
+   second line once the row runs out of width (which it does from ~120% zoom up), so
+   this one control sizes to its content instead of being pinned to --ctl-h — the
+   fixed height clipped the count into the row above. */
+.segctl.stacked{height:auto; min-height:var(--ctl-h); align-items:stretch;}
+.rowfilter > .ctlgrp.stacked{height:auto;}
+.segctl.stacked .segbtn{height:auto; min-height:18px; padding:1px 8px; line-height:1.2; text-align:center;}
+.segbtn{height:18px; padding:0 8px; line-height:1; font-size:12px; border:none; background:transparent; color:var(--text2); border-radius:5px; user-select:none;}
+.segbtn:hover{background:var(--surface3); color:var(--text);}
+.segbtn.active{background:var(--info-bg); color:var(--info-fg);}
+.segbtn.active:hover{background:var(--info-bg); color:var(--info-fg);}
+/* A size button being retyped in place (beginRecentSizeEdit): a box the button's size. */
+input.segedit{height:18px; width:3.2em; padding:0 4px; font-size:12px; text-align:center; border-radius:5px;}
+input.segedit.bad{border-color:var(--warn-fg); box-shadow:0 0 0 2px var(--warn-bg);}
+/* Filter buttons flash when their card count changes — green when a card enters that
+   filter, red when one leaves — so a card that moves between bands is easy to follow.
+   A translucent inset overlay fades from tinted to clear over 2s, leaving the button's
+   own background (incl. the blue "active" state) intact underneath. */
+@keyframes flashUp{from{box-shadow:inset 0 0 0 999px rgba(34,197,94,0.55);}to{box-shadow:inset 0 0 0 999px rgba(34,197,94,0);}}
+@keyframes flashDown{from{box-shadow:inset 0 0 0 999px rgba(239,68,68,0.6);}to{box-shadow:inset 0 0 0 999px rgba(239,68,68,0);}}
+.segbtn.flash-up{animation:flashUp 2s ease-out;}
+.segbtn.flash-down{animation:flashDown 2s ease-out;}
+/* Insertion indicator while reordering by hand in "User" sort mode. */
+.card.drop-before{box-shadow:0 -3px 0 -1px var(--info-fg);}
+.card.drop-after{box-shadow:0 3px 0 -1px var(--info-fg);}
+/* ---- Maximised card ---- */
+/* One card blown up to fill the window, so a long summary note can be read and
+   edited in one go. The panel is a column: the status note takes its natural
+   height (one line by default, growing with its content, capped so it can't
+   crowd everything else out, or at the line count dragged with the divider under
+   it), the tags follow, and the summary notes claim every pixel that's left. Sits below the find dialog's z-index so Ctrl+Shift+F still
+   opens on top of it. */
+.cardmax-overlay{position:fixed; inset:0; background:var(--bg); z-index:900; display:flex; padding:10px 12px;}
+/* Opened from the report it layers over it instead (the report is z-index 940),
+   so closing the card lands back on the report exactly as it was left. */
+.cardmax-overlay.over-report{z-index:960;}
+.cardmax{flex:1; min-width:0; display:flex; flex-direction:column; background:var(--surface); border:0.5px solid var(--border2); border-radius:var(--radius-lg); box-shadow:0 10px 36px rgba(0,0,0,0.28); overflow:hidden;}
+.cardmax-head{display:flex; align-items:flex-start; gap:10px; padding:10px 14px; border-bottom:0.5px solid var(--border);}
+.cardmax-headtext{flex:1; min-width:0;}
+.cardmax-head .card-title{font-size:16px;}
+.cardmax-head .title-edit{font-size:16px;}
+/* The title's pencil/copy buttons fade in on .card:hover, which the overlay isn't. */
+.cardmax .copy-title-btn,.cardmax .edit-title-btn{opacity:0.45;}
+.cardmax .copy-title-btn:hover,.cardmax .edit-title-btn:hover{opacity:1;}
+.cardmax-meta{font-size:11px; color:var(--text3); margin-top:4px;}
+/* The Word wrap tick box, beside the close button and centred on it. */
+.mx-toggle{display:flex; align-items:center; gap:6px; flex:0 0 auto; margin-top:4px; font-size:11.5px; color:var(--text2); white-space:nowrap; cursor:pointer;}
+.mx-toggle input{width:auto; margin:0;}
+/* The B / I / U / S / code buttons, in a row just left of it. */
+.mx-fmtbar{display:flex; gap:3px; flex:0 0 auto;}
+.cardmax-body{flex:1; min-height:0; display:flex; flex-direction:column; padding:12px 14px 0;}
+.cardmax-label{display:flex; align-items:center; gap:8px; font-size:10px; letter-spacing:0.06em; text-transform:uppercase; color:var(--text3); margin-bottom:5px;}
+/* Preview / Edit switch, sitting in the field's own label row. text-transform and
+   letter-spacing are inherited by buttons, so both are cancelled here. */
+.md-toggle{padding:0 7px !important; height:16px; font-size:10px; letter-spacing:0; text-transform:none; color:var(--text2); background:var(--surface2); border:0.5px solid var(--border);}
+.md-toggle:hover{color:var(--text); background:var(--surface3);}
+/* The status note gives way before the summary notes do: when the window is too
+   short for both, it shrinks (down to one line) and the notes keep their
+   min-height. */
+.cardmax-status{flex:0 1 auto; min-height:0; display:flex; flex-direction:column;}
+.cardmax-status .desc-edit{flex:0 1 auto; min-height:1.4em; font-size:13px; margin-top:0; max-height:35vh;}
+/* ...and its read-only face, sized to match. */
+.cardmax-status .desc-view{flex:0 1 auto; min-height:1.4em; font-size:13px; margin-top:0; max-height:35vh;}
+/* Once the divider under it has been dragged, its line count is the cap instead,
+   on every card (see startStatusSplit). 1.4em is one line at the field's
+   line-height. */
+.cardmax-status.capped .desc-edit,.cardmax-status.capped .desc-view{max-height:calc(var(--mx-status-lines) * 1.4em);}
+/* That divider: a hairline with a grip in the middle, lit while hovered or dragged.
+   The whole strip around it takes the mouse. */
+.mx-split{flex:0 0 auto; position:relative; height:13px; margin-top:4px; cursor:row-resize;}
+.mx-split::before{content:""; position:absolute; left:0; right:0; top:6px; height:1px; background:var(--border);}
+.mx-split::after{content:""; position:absolute; left:50%; top:4px; width:40px; height:5px; transform:translateX(-50%); border-radius:3px; background:var(--surface3); border:0.5px solid var(--border2);}
+.mx-split:hover::before,.mx-split.active::before{background:var(--info-fg);}
+.mx-split:hover::after,.mx-split.active::after{background:var(--info-fg); border-color:var(--info-fg);}
+body.mx-splitting,body.mx-splitting *{cursor:row-resize !important; user-select:none;}
+.cardmax .chips{flex:0 0 auto; margin-top:14px;}
+.cardmax .mx-split + .chips{margin-top:6px;}
+/* The summary note is what this view exists for: it takes the remaining height and
+   scrolls inside itself rather than growing the panel. Its flex-basis is 0 so it
+   never shrinks below its min-height; the status note shrinks instead. */
+.cardmax-notes{flex:1 1 0; min-height:120px; display:flex; flex-direction:column; margin-top:14px; padding-bottom:12px;}
+.cardmax-notes .note-edit{flex:1 1 auto; min-height:0; max-height:none; font-size:13px; margin-top:0; padding-left:10px;}
+/* Rendered Markdown, in the summary-notes slot the textarea otherwise fills. Same
+   quote bar and metrics as the raw view, so switching between them doesn't shift
+   the panel. Headings are sized well down from browser defaults: this is a notes
+   field that happens to hold a document, not a web page. */
+.cardmax-notes .note-view{flex:1 1 auto; min-height:0; max-height:none; margin-top:0; font-size:13px; line-height:1.5; padding-left:10px; white-space:normal;}
+/* Word wrap off: no line in either field wraps, and the field scrolls sideways
+   instead. The rendered notes join a paragraph's lines with <br>, so nowrap there
+   leaves the source's own lines; code blocks and tables already scroll on their own. */
+.cardmax.nowrap .desc-edit,.cardmax.nowrap .desc-view,.cardmax.nowrap .note-edit{white-space:pre; overflow-wrap:normal; overflow-x:auto;}
+.cardmax.nowrap .cardmax-notes .note-view{white-space:nowrap; overflow-x:auto;}
+.md-empty{color:var(--text3); font-style:italic;}
+.md > *:first-child{margin-top:0;}
+.md h1,.md h2,.md h3,.md h4,.md h5,.md h6{color:var(--text); font-weight:600; line-height:1.3; margin:16px 0 6px;}
+.md h1{font-size:17px;}
+.md h2{font-size:15px;}
+.md h3{font-size:14px;}
+.md h4,.md h5,.md h6{font-size:13px;}
+.md p{margin:0 0 10px;}
+.md strong{color:var(--text); font-weight:600;}
+.md ul,.md ol{margin:0 0 10px; padding-left:22px;}
+.md li{margin:2px 0;}
+.md li > ul,.md li > ol{margin:2px 0 0;}
+/* A checklist item: its box stands where the bullet would, so the words line up with
+   any other list's. The boxes draw disabled everywhere except the maximised card's
+   notes, which turn them on to be ticked (see mdList / wireCardMax). */
+.md li.task{list-style:none;}
+.md li.task > input.md-task{width:13px; height:13px; padding:0; margin:0 5px 0 -18px; vertical-align:-2px; accent-color:var(--info-fg); cursor:pointer;}
+.md li.task > input.md-task:disabled{cursor:inherit;}
+.md code{font-family:ui-monospace,Consolas,monospace; font-size:12px; background:var(--surface2); border-radius:4px; padding:1px 4px;}
+.md pre{background:var(--surface2); border:0.5px solid var(--border); border-radius:var(--radius); padding:8px 10px; margin:0 0 10px; overflow-x:auto;}
+.md pre code{background:none; padding:0;}
+.md blockquote{margin:0 0 10px; padding:2px 0 2px 10px; border-left:2px solid var(--border2); color:var(--text3);}
+.md hr{border:none; border-top:0.5px solid var(--border2); margin:14px 0;}
+/* Links, in rendered Markdown and in the plain-text card fields alike. They sit
+   quiet in the flow — coloured, but not underlined and not grabbing the cursor —
+   because the text around them is a click target in its own right: a card body
+   opens the card, the rendered notes drop into the editor. Only Ctrl+click opens
+   a link, so the link only *looks* clickable while Ctrl is down, which is what
+   body.ctrl-link marks (see the keydown/keyup tracking in the script). */
+.md a,a.lnk{color:var(--info-fg); text-decoration:none; cursor:inherit;}
+/* A screenshot from a transcript, wherever it is shown — rendered notes, the
+   report's prompt. Capped in height so a full-window grab stays a thumbnail in a
+   paragraph of text, and side by side when several came in one prompt (they are
+   inline, so they flow and wrap like words). */
+.imglink{display:inline-block; vertical-align:top; margin:3px 5px 3px 0; cursor:zoom-in; line-height:0;}
+.md-img{max-height:132px; max-width:100%; border:0.5px solid var(--border); border-radius:var(--radius); background:var(--surface2);}
+.imglink:hover .md-img{border-color:var(--info-fg);}
+/* The full-size view: one image on a dimmed page, dismissed by clicking the
+   backdrop or pressing Escape. Deliberately not a window of its own — it is a look
+   at something already on screen, not a place to be. The script sizes and places
+   the picture as it zooms (see openImgView), so it's positioned from the corner
+   rather than centred by the layout, and the overlay clips it rather than
+   scrolling. The backdrop keeps the zoom-out pointer, because a click there puts
+   the view away; the picture takes a hand once it's bigger than the window. */
+.img-overlay{position:fixed; inset:0; z-index:1260; background:rgba(0,0,0,0.82); cursor:zoom-out; overflow:hidden; user-select:none;}
+.img-overlay img{position:absolute; left:0; top:0; max-width:none; visibility:hidden; cursor:default; border-radius:var(--radius); box-shadow:0 10px 40px rgba(0,0,0,0.5);}
+.img-overlay.img-pannable img{cursor:grab;}
+.img-overlay.img-panning,.img-overlay.img-panning img{cursor:grabbing;}
+/* On a pill of its own: once the picture is zoomed, it's the picture the caption
+   sits on, not the dimmed backdrop. */
+.img-overlay .img-cap{position:fixed; left:50%; bottom:10px; transform:translateX(-50%); width:max-content; max-width:calc(100% - 32px); padding:3px 10px; border-radius:10px; background:rgba(0,0,0,0.6); text-align:center; font-size:11px; color:#d8d8d8; pointer-events:none;}
+/* A summary notes field with image files dragged over it: the one place on the
+   page that takes them (see wireNotesDrop). */
+.img-drop{outline:2px dashed var(--info-fg); outline-offset:2px;}
+/* A picture pasted or dropped into the notes is on its way to disk: the arrow with
+   the spinner ("working, carry on"), not the bare spinner ("busy") — typing goes on
+   while it saves. Forced over everything, a textarea's own I-beam included, since
+   after a Ctrl+V the pointer can be anywhere. Set only once the save has taken long
+   enough to notice (see updateImgBusy). */
+html.img-busy,html.img-busy *{cursor:progress !important;}
+body.ctrl-link .md a,body.ctrl-link a.lnk{text-decoration:underline; background:var(--info-bg); border-radius:3px; cursor:pointer;}
+/* A wide table scrolls in its own box rather than stretching the panel. */
+.md-table{overflow-x:auto; margin:0 0 10px;}
+.md table{border-collapse:collapse; font-size:12px;}
+.md th,.md td{border:0.5px solid var(--border); padding:4px 8px; text-align:left; vertical-align:top;}
+.md th{background:var(--surface2); color:var(--text); font-weight:600; white-space:nowrap;}
+/* Result line for "Pull last exchange", above the action row. Holds its height so
+   a message appearing doesn't nudge the buttons. */
+.mx-msg{font-size:11px; color:var(--text3); min-height:15px; padding:0 0 2px;}
+.cardmax-foot{padding:0 14px 12px;}
+.cardmax-foot .card-actions{margin-top:0; padding-top:10px; border-top:0.5px solid var(--border);}
+/* Quiet reminders that the note fields stamp themselves, sat at the end of the
+   maximised card's action row so they read as hints and not more buttons. One
+   per key; the row wraps, so a narrow window drops them onto their own line
+   rather than pushing the buttons off the edge. */
+.mx-hint{font-size:11px; color:var(--text3); margin-left:2px;}
+/* Block selection (Alt+drag) in the maximised card's fields. A textarea draws one
+   selection and one caret, so the block is drawn on a layer over the field: a
+   highlight on each row with width, a blinking caret on each row without. The
+   field's own caret is hidden meanwhile — the layer draws that row's too. */
+.blk-layer{position:absolute; overflow:hidden; pointer-events:none;}
+.blk-sel{position:absolute; background:var(--info-fg); opacity:0.3;}
+.blk-caret{position:absolute; width:1.5px; margin-left:-0.5px; background:var(--text); animation:blkBlink 1.06s steps(1) infinite;}
+@keyframes blkBlink{50%{opacity:0;}}
+textarea.blocksel{caret-color:transparent;}
+/* ---- Report view ---- */
+/* A read-across of the board, in the same full-window footprint as the maximised
+   card — this is a reading view too, just of many cards at once instead of one.
+   Each row is deliberately flatter than a card: no drag grip, no editors, nothing
+   to click but the title and the last-response disclosure. */
+.report-overlay{position:fixed; inset:0; background:var(--bg); z-index:940; display:flex; padding:10px 12px;}
+.report{flex:1; min-width:0; display:flex; flex-direction:column; background:var(--surface); border:0.5px solid var(--border2); border-radius:var(--radius-lg); box-shadow:0 10px 36px rgba(0,0,0,0.28); overflow:hidden;}
+.report-head{display:flex; align-items:flex-start; gap:10px; padding:10px 14px; border-bottom:0.5px solid var(--border);}
+.report-headtext{flex:1; min-width:0;}
+.report-head strong{font-size:16px; display:flex; align-items:center; gap:7px;}
+.report-meta{font-size:11px; color:var(--text3); margin-top:4px;}
+.report-body{flex:1; min-height:0; overflow-y:auto; padding:12px 14px 4px;}
+.report-foot{display:flex; align-items:center; gap:9px; padding:10px 14px; border-top:0.5px solid var(--border);}
+.report-foot .spacer{flex:1;}
+.rep-item{border:0.5px solid var(--border); border-radius:var(--radius); background:var(--bg); padding:9px 11px; margin-bottom:9px;}
+.rep-num{color:var(--text3); font-variant-numeric:tabular-nums; margin-right:7px; font-size:12px;}
+.rep-title{font-size:14px; font-weight:600; line-height:1.35; cursor:pointer;}
+.rep-title:hover{color:var(--info-fg); text-decoration:underline;}
+.rep-title.plain{cursor:default;}
+.rep-title.plain:hover{color:inherit; text-decoration:none;}
+/* Copy buttons in the report: the tiny title-copy from the cards, plus one in the
+   head that takes every heading at once. Same quiet-until-hovered treatment. */
+.rep-item .copy-title-btn{margin-left:8px; opacity:0.45;}
+.rep-item .copy-title-btn:hover{opacity:1;}
+.report-head strong .iconbtn-card{font-weight:400;}
+.rep-sub{font-size:11px; color:var(--text3); margin-top:3px;}
+.rep-desc{font-size:12px; color:var(--text2); margin-top:6px; line-height:1.45; white-space:pre-wrap; overflow-wrap:anywhere;}
+.rep-desc.placeholder{color:var(--text3); font-style:italic;}
+.rep-item .chips{margin-top:6px;}
+.rep-resp{margin-top:8px; border-top:0.5px solid var(--border); padding-top:6px;}
+/* The disclosure reads as a label rather than a button — it's a section heading
+   that happens to fold. The caret is the part that says "this opens". */
+.rep-toggle{font-size:10px; font-weight:600; letter-spacing:0.06em; text-transform:uppercase; color:var(--rep-label); background:none; border:0; padding:0; gap:5px;}
+.rep-toggle:hover{background:none; color:var(--rep-label); text-decoration:underline;}
+.rep-toggle .caret{width:11px; height:11px; transition:transform 0.12s;}
+.rep-toggle.open .caret{transform:rotate(90deg);}
+.rep-respbody{margin-top:7px; padding-left:10px; border-left:2px solid var(--border);}
+.rep-respbody .md{font-size:13px; line-height:1.5;}
+/* One exchange — your prompt, then the reply. The prompt is set apart rather than
+   styled like a quote: it's the thing you scan for when finding your place. */
+.rep-x + .rep-x{margin-top:12px; padding-top:11px; border-top:0.5px dashed var(--border2);}
+.rep-xhead{display:flex; align-items:baseline; gap:12px; font-size:10px; font-weight:600; letter-spacing:0.06em; text-transform:uppercase; color:var(--rep-label); margin-bottom:6px;}
+/* The pull reads as part of the heading, not as a control sitting on top of it —
+   same size, same case, just dimmer until you go for it. */
+.rep-xacts{margin-left:auto; display:flex; align-items:baseline; gap:14px; flex-wrap:wrap; justify-content:flex-end;}
+.rep-xact{flex:0 0 auto; font:inherit; letter-spacing:inherit; text-transform:inherit; color:var(--rep-label); background:none; border:0; padding:0; opacity:0.5; white-space:nowrap;}
+.rep-xact:hover{background:none; color:var(--rep-label); opacity:1; text-decoration:underline;}
+.rep-xact.done{opacity:1; text-decoration:none;}
+.rep-plabel{font-size:10px; font-weight:600; letter-spacing:0.05em; text-transform:uppercase; color:var(--rep-label); margin:8px 0 4px;}
+.rep-x > .rep-plabel:first-of-type{margin-top:0;}
+.rep-ptext{font-size:12.5px; line-height:1.45; color:var(--text); background:var(--surface2); border-radius:var(--radius); padding:7px 9px; white-space:pre-wrap; overflow-wrap:anywhere; max-height:14em; overflow-y:auto;}
+/* A prompt carrying screenshots gets more room: the cap above is sized for a
+   couple of lines of typed text, and a row of thumbnails on top of that would
+   push what you typed out of sight. */
+.rep-ptext:has(.imglink){max-height:26em;}
+/* ---- Branches & worktrees report ---- */
+/* The board's other report. Where the report reads what the cards SAY, this one
+   reads what they have LEFT ON DISK, so it reuses the report's full-window frame
+   (.report-overlay / .report) and only brings its own rows. Those rows borrow the
+   branch list's two-line shape — branch on top, the tree it lives in underneath,
+   the clone on the right — so a branch reads the same here as in a card's own
+   list. */
+.brep-group{margin-bottom:16px;}
+.brep-group:last-child{margin-bottom:4px;}
+.brep-bucket{display:flex; align-items:baseline; gap:9px; font-size:10px; font-weight:600; letter-spacing:0.06em; text-transform:uppercase; color:var(--rep-label); margin-bottom:7px;}
+.brep-bucket .brep-count{font-weight:400; letter-spacing:0; text-transform:none; font-size:11px; color:var(--text3);}
+.brep-card{border:0.5px solid var(--border); border-radius:var(--radius); background:var(--bg); padding:8px 11px; margin-bottom:7px;}
+.brep-title{display:flex; align-items:center; gap:2px; font-size:13.5px; font-weight:600; line-height:1.35;}
+.brep-title .copy-title-btn{opacity:0.45;}
+.brep-title .copy-title-btn:hover{opacity:1;}
+.brep-rows{margin-top:6px; display:flex; flex-direction:column; gap:4px;}
+.brep-row{display:flex; align-items:flex-start; gap:8px; font-size:12.5px;}
+.brep-row > .ic{flex:0 0 auto; margin-top:2px; opacity:0.7;}
+.brep-main{flex:1 1 auto; min-width:0; display:flex; flex-direction:column; gap:1px;}
+.brep-branch{font-weight:600; overflow-wrap:anywhere;}
+.brep-tree{font-size:11px; color:var(--text3); overflow-wrap:anywhere;}
+.brep-tree .plain{opacity:0.8;}
+.brep-when{font-variant-numeric:tabular-nums;}
+.brep-repo{flex:0 0 auto; padding-left:10px; text-align:right; font-size:11.5px; color:var(--text3); max-width:34%; overflow:hidden; text-overflow:ellipsis; white-space:nowrap;}
+/* A tree that has left the disk — dimmed, the same qualification the card's branch
+   list makes, made the same way. */
+.brep-row.gone{opacity:0.62;}
+/* The branch name is the row's one command: it looks up the branch's PR. Quiet
+   until you go for it, like every other name on this board that turns out to be
+   clickable. A detached HEAD has no name to look up and gets none of this. */
+.brep-branch.pr{cursor:pointer;}
+.brep-branch.pr:hover{color:var(--info-fg); text-decoration:underline;}
+.brep-branch.pr.active{color:var(--info-fg);}
+/* A row's own buttons — copy the branch, copy the worktree path, delete either.
+   All four stay visible: this is a report you work down, and a button you have to
+   go looking for is one you don't know is there. Dimmed at rest so a column of
+   them reads as a margin rather than a row of controls, full strength under the
+   pointer, and dimmer still when disabled — so "available" and "not" are told
+   apart by weight before anything is hovered. */
+.brep-acts{flex:0 0 auto; display:flex; align-items:center; gap:1px; margin-left:4px;}
+.brep-acts .iconbtn-card{opacity:0.55; transition:opacity 0.1s;}
+.brep-acts .iconbtn-card:hover,.brep-acts .iconbtn-card:focus-visible,.brep-acts .iconbtn-card.active{opacity:1;}
+/* The two delete buttons. Red on hover only — a row of red icons would read as an
+   alarm rather than as an action — and a disabled one stays put and stays visible,
+   because "why can't I press this" is answered by its tooltip, not by its absence. */
+.brep-acts .iconbtn-card.danger:hover{color:var(--danger-fg,#e06c6c);}
+.brep-acts .iconbtn-card[aria-disabled="true"]{opacity:0.22; cursor:not-allowed;}
+.brep-acts .iconbtn-card[aria-disabled="true"]:hover{opacity:0.22; color:inherit; background:none;}
+/* The report's own tooltips (see wireBranchTips). Fixed, above the ⋯ menu, and
+   transparent to the pointer so hovering one can never count as leaving what it
+   describes. Whitespace is kept so a command in the text stays on its own line. */
+.brep-tip{position:fixed; z-index:1300; display:none; max-width:min(560px,80vw); padding:7px 10px;
+  font-size:12px; line-height:1.45; white-space:pre-wrap; overflow-wrap:anywhere; pointer-events:none;
+  background:var(--surface); color:var(--text); border:0.5px solid var(--border2);
+  border-radius:var(--radius); box-shadow:0 8px 26px rgba(0,0,0,0.35);}
+/* A row being deleted, and one whose delete just failed. The failure keeps the row
+   — git said no, and what it said is worth reading next to the thing it said it
+   about. */
+.brep-row.busy{opacity:0.5;}
+.brep-row.failed .brep-branch{color:var(--danger-fg,#e06c6c);}
+.brep-err{display:block; font-size:11px; color:var(--danger-fg,#e06c6c); overflow-wrap:anywhere;}
+/* The branch is gone but the row remains, holding the worktree button. Struck
+   through rather than removed: it is the same row you were just looking at. */
+.brep-row.deleted .brep-branch{text-decoration:line-through; opacity:0.6;}
+.brep-sub-gone{display:block; font-size:11px; color:var(--text3);}
+/* "checked out here" — the fact that decides whether the bin beside it works, so
+   it carries the same amber the report uses for its own labels rather than
+   sinking into the rest of the subline. */
+.brep-onit{color:var(--rep-label);}
+/* The footer's running commentary on the last delete. */
+#brep-msg{overflow:hidden; text-overflow:ellipsis; white-space:nowrap; max-width:52%;}
+#brep-msg.bad{color:var(--danger-fg,#e06c6c);}
+/* A row git no longer recognises, while the check is on but not yet filtering
+   (the answer hasn't landed). Nothing to draw yet — kept as a hook. */
+.brep-row.unverified{opacity:0.62;}
+/* The head's one control. Sits beside the close button rather than in the footer:
+   it changes what the list IS — and so what both copy buttons hand over — which
+   makes it part of the heading, not a display option tucked away at the bottom. */
+/* The head's controls sit on the heading's line, like the close button beside
+   them — the head is top-aligned, and a control floating half way down a two-line
+   head reads as belonging to neither line. They wrap onto a second line rather
+   than squeezing the heading out of a narrow window. */
+.brep-toggles{display:flex; align-items:center; justify-content:flex-end; gap:14px; flex:0 1 auto; align-self:flex-start; margin-top:3px; flex-wrap:wrap;}
+.brep-toggle{display:flex; align-items:center; gap:6px; flex:0 0 auto; font-size:11.5px; color:var(--text2); white-space:nowrap; cursor:pointer;}
+.brep-toggle input{width:auto; margin:0;}
+.brep-toggle .brep-count{color:var(--text3);}
+/* The card's ⋯ menu. Floating on the body, so a scrolling column can't clip it. */
+.cardmenu{position:fixed; z-index:1200; min-width:214px; padding:4px; display:none; background:var(--surface); border:0.5px solid var(--border2); border-radius:var(--radius); box-shadow:0 8px 26px rgba(0,0,0,0.3);}
+.cardmenu-item{display:flex; align-items:center; justify-content:flex-start; gap:9px; width:100%; font-size:12.5px; padding:6px 9px; border:0; border-radius:6px; background:none; text-align:left; white-space:nowrap;}
+.cardmenu-item:hover{background:var(--surface2);}
+.cardmenu-item.active{background:var(--info-bg); color:var(--info-fg);}
+.cardmenu-item .ic{flex:0 0 auto; opacity:0.7;}
+.cardmenu-sep{height:0.5px; background:var(--border); margin:4px 6px;}
+/* A card can name a dozen trees (eight repos glanced at is normal for a session
+   started in a folder of them), so the list scrolls rather than running off the
+   screen — and it's allowed to be wider than the ⋯ menu, because branch names in
+   this shop run to fifty characters. */
+.cardmenu.wt{min-width:260px; max-width:min(560px,92vw); max-height:min(60vh,460px); overflow-y:auto;}
+/* The checklist popup under a card's checklist badge: a count, then each list's items
+   with boxes that tick, lists split by the menu's own separator. Long items wrap
+   rather than ellipsise, since the words are the point. */
+.cardmenu.cl{min-width:220px; max-width:min(420px,92vw); max-height:min(60vh,460px); overflow-y:auto;}
+.cl-head{font-size:11px; color:var(--text3); padding:4px 9px 6px;}
+.cl-item{display:flex; align-items:flex-start; gap:8px; font-size:12.5px; line-height:1.35; padding:4px 9px; border-radius:6px; cursor:pointer; overflow-wrap:anywhere;}
+.cl-item:hover{background:var(--surface2);}
+.cl-item input{flex:none; width:13px; height:13px; margin:2px 0 0; padding:0; accent-color:var(--info-fg); cursor:pointer;}
+/* The ☰ menu: the card menu's box hung from the toolbar button. Its setting rows —
+   the Auto-refresh box, and the theme and Tags-at-0 segments — stay open when used,
+   so they read as settings rather than commands; the label row takes the pointer
+   cursor a button would have, and the segment rows keep the hover quiet because the
+   segments inside them are the target, not the row. */
+.appmenu{min-width:236px;}
+.appmenu input[type="checkbox"]{width:auto; margin:0;}
+.appmenu .appmenu-theme,.appmenu .appmenu-seg{cursor:default; justify-content:space-between;}
+.appmenu .appmenu-theme:hover,.appmenu .appmenu-seg:hover{background:none;}
+.appmenu .cardmenu-item:focus-visible{outline:2px solid var(--info-fg); outline-offset:-2px;}
+/* The Auto-refresh row has the Refresh button on its right. The label fills the
+   rest of the row and carries the row's padding and hover itself, so a click
+   anywhere left of the button still ticks the box; the button is bordered like
+   the theme segments below it, so it reads as a button, not a stray icon. */
+.appmenu .appmenu-auto{padding:0 9px 0 0; gap:6px; cursor:default;}
+.appmenu .appmenu-auto:hover{background:none;}
+.appmenu .appmenu-auto label{flex:1; display:flex; align-items:center; gap:9px; padding:6px 9px; border-radius:6px; cursor:pointer;}
+.appmenu .appmenu-auto label:hover{background:var(--surface2);}
+.appmenu #refbtn{height:var(--ctl-h); padding:0 5px; color:var(--text2); background:var(--surface2); border:0.5px solid var(--border);}
+.appmenu #refbtn:hover{color:var(--text); background:var(--surface3);}
+.appmenu #refbtn svg.ic{width:14px; height:14px; vertical-align:0;}
+.appmenu #refbtn:focus-visible{outline:2px solid var(--info-fg); outline-offset:1px;}
+/* A branch row: the branch the session was on, then the clone it was on it in.
+   The branch is the part you scan for — it's what a card is *for* — so it leads
+   and stays bold; both cells can give way with an ellipsis, the fifty-character
+   branch names first, before the row is allowed to blow the menu open. Which of
+   the clone's trees the work happened in goes under the branch, not on the right:
+   a worktree's folder name isn't the repository's, and the row still has to say
+   which repository it is. */
+/* The git-trees button is the one card button carrying an icon and a label at
+   once (the "+2" for extra branch rows), so it needs the gap the others don't. */
+.iconbtn-card .ic + .seqlabel{margin-left:3px;}
+/* A branch cell is two lines: the branch name (with its committer count) and,
+   underneath, the tree it was committed in — the worktree by name, or the plain
+   statement that this one isn't a worktree. Same shape in the list and in the
+   submenu's heading, so a row reads identically either side of the ⋯. */
+.wt-row .wt-main{display:flex; flex-direction:column; align-items:flex-start; gap:1px; flex:0 1 auto; min-width:0; max-width:100%;}
+.wt-row .wt-top{display:flex; align-items:center; min-width:0; max-width:100%;}
+.wt-row .wt-sub{max-width:100%; overflow:hidden; text-overflow:ellipsis; color:var(--text3); font-size:11px;}
+/* "not a worktree" is an answer, not a label — quieter than a worktree's name. */
+.wt-row .wt-sub.plain{opacity:0.8;}
+.wt-row .wt-name{flex:0 1 auto; min-width:0; overflow:hidden; text-overflow:ellipsis; font-weight:600;}
+/* The claimant count, sitting right after the branch name: how many sessions
+   committed on or created this branch here — the population the row's click
+   filters to. */
+.wt-row .wt-commit{flex:0 0 auto; color:var(--commit-fg); font-weight:700; padding-left:5px;}
+/* A branch made but not yet committed on. The count stops being a commit count,
+   so it drops the commit colour, and the subline says outright what the row
+   rests on — otherwise "(1)" next to a branch name reads as a commit. */
+.wt-row.created .wt-commit{color:var(--text3); font-weight:600;}
+.wt-row .wt-claim{opacity:0.95;}
+/* When the branch was opened — the key the list is sorted by, so it reads as part
+   of the subline rather than as a column of its own: tabular figures keep a stack
+   of dates aligned, and it gives way to the ellipsis after the tree name but
+   before the claim, the date being worth more than "created here" and less than
+   which tree this is. */
+.wt-row .wt-when{opacity:0.95; font-variant-numeric:tabular-nums;}
+.wt-row .wt-branch{flex:1 1 auto; min-width:0; overflow:hidden; text-overflow:ellipsis; padding-left:10px; text-align:right; color:var(--text3); font-size:11.5px;}
+.wt-row.gone{opacity:0.62;}
+/* Branch rows are divs (they hold the ⋯ sub-button, and buttons can't nest), so
+   the pointer cue buttons get for free is set by hand. */
+.wt-row{cursor:pointer;}
+/* The row's ⋯ — opens that branch's submenu (reveal / copy / find PR). */
+.wt-row .wt-more{flex:0 0 auto; margin-left:6px; padding:0 6px; border:0; border-radius:5px; background:none; color:var(--text3); font-weight:700; line-height:1.4; cursor:pointer;}
+.wt-row .wt-more:hover{background:var(--surface3); color:var(--text);}
+/* The submenu's heading row — names the branch, doesn't do anything. */
+.wt-subhead{cursor:default; opacity:0.85;}
+.wt-subhead:hover{background:none;}
+.rep-countctl{display:flex; align-items:center; gap:6px; font-size:11px; color:var(--text3); white-space:nowrap;}
+.rep-countctl select{height:var(--ctl-h); padding:0 4px; font-size:11px;}
+/* The report's chevrons: four ordinary footer buttons — Expand all's padding and
+   border — joined into one control. Stretched to the footer row rather than sized
+   by their icons, so they always stand exactly as tall as Expand all and Close. */
+.rep-nav{display:flex; align-self:stretch;}
+.rep-nav button{border-radius:0; margin-left:-0.5px;}
+.rep-nav button:first-child{border-radius:var(--radius) 0 0 var(--radius); margin-left:0;}
+.rep-nav button:last-child{border-radius:0 var(--radius) var(--radius) 0;}
+/* 17px is the biggest icon that fits in Expand all's line of text with the same
+   padding — any taller and the chevrons would set the row's height, not match it. */
+.rep-nav .ic{width:17px; height:17px; vertical-align:0;}
+/* ---- Find-in-files dialog ---- */
+.modal-overlay{position:fixed; inset:0; background:rgba(0,0,0,0.45); display:flex; align-items:flex-start; justify-content:center; z-index:1000; padding:6vh 16px;}
+.modal{background:var(--surface); border:0.5px solid var(--border2); border-radius:var(--radius-lg); width:min(780px,100%); max-height:88vh; display:flex; flex-direction:column; box-shadow:0 12px 40px rgba(0,0,0,0.4);}
+.modal-head{display:flex; align-items:center; justify-content:space-between; padding:11px 14px; border-bottom:0.5px solid var(--border);}
+.modal-head strong{font-size:14px; display:flex; align-items:center; gap:7px;}
+.modal-body{padding:14px; overflow-y:auto;}
+button.danger{color:var(--warn-fg); border-color:var(--warn-fg);}
+/* The Claude usage JSON viewer. Fixed-width, wrapping off and a scroller of its
+   own, so the body reads as the endpoint laid it out rather than reflowing to the
+   dialog width; selectable, because reading it usually ends in a copy. */
+.usage-json{margin:9px 0 0; font-family:'Cascadia Code','Consolas',monospace; font-size:11.5px; line-height:1.5; white-space:pre; overflow:auto; max-height:64vh; padding:10px 12px; box-sizing:border-box; border:0.5px solid var(--border2); border-radius:var(--radius); background:var(--surface2); color:var(--text); user-select:text;}
+/* The store maintenance panel: a few short tables and two scrolling lists. */
+.maint-sec{margin-bottom:16px;}
+.maint-h{font-weight:600; font-size:13px; margin-bottom:6px; display:flex; gap:8px; align-items:baseline;}
+.maint-tbl{font-size:12.5px; border-collapse:collapse;}
+.maint-tbl td{padding:2px 12px 2px 0; vertical-align:top;}
+.maint-list{display:flex; flex-direction:column; gap:4px; max-height:30vh; overflow:auto; border:0.5px solid var(--border); border-radius:var(--radius); padding:6px; margin-top:6px;}
+.maint-row{display:flex; align-items:center; gap:10px; font-size:12.5px;}
+.maint-row .maint-title{flex:1; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap;}
+.maint-row button{padding:2px 8px !important; font-size:12px;}
+/* What the card holds, after its name; and the </> that greys once the transcript
+   has gone (it keeps its tooltip, which says why). */
+.maint-row .maint-gist{margin-left:8px; color:var(--text3); font-size:11.5px;}
+.maint-row .iconbtn-card{padding:2px 6px !important;}
+.maint-row .maint-vs-spacer{display:inline-block; width:28px; flex:0 0 auto;}
+.maint-row button:disabled{opacity:0.4; cursor:default;}
+.maint-row button:disabled:hover{background:var(--surface2); color:var(--text2);}
+#askInput{width:100%; box-sizing:border-box; margin-top:9px; font:inherit; font-size:13px; padding:5px 8px; border:0.5px solid var(--border2); border-radius:var(--radius); background:var(--surface2); color:var(--text);}
+.findopt{display:flex; align-items:center; gap:6px; font-size:12px; color:var(--text2); cursor:pointer;}
+.findopt input{width:auto;}
+.find-results{margin-top:6px;}
+/* The "show all of these on the board" button above the results: the same glass
+   the per-session buttons carry, with a label, since on its own row the icon
+   alone would not say what it covers. */
+.find-all-row{margin:2px 0 10px;}
+.find-all-btn{line-height:1.2; font-size:11.5px; padding:3px 9px !important;}
+.find-group{margin-bottom:12px;}
+.find-group-title{font-size:12.5px; font-weight:600; margin-bottom:3px; display:flex; align-items:baseline; gap:7px;}
+.find-group-link{cursor:pointer;}
+.find-group-link:hover{text-decoration:underline;}
+.find-group-title .copy-title-btn{align-self:center;}
+.find-group-title .copy-title-btn:hover{opacity:1;}
+.find-match{display:flex; gap:9px; font-size:11.5px; padding:3px 7px; border-radius:6px; cursor:pointer; align-items:baseline;}
+.find-match:hover{background:var(--surface2);}
+.find-time{flex:0 0 auto; min-width:96px; color:var(--text3,var(--text2)); font-family:'Cascadia Code','Consolas',monospace; font-size:11px; opacity:.85;}
+.find-line{flex:0 0 auto; min-width:34px; text-align:right; color:var(--info-fg); font-family:'Cascadia Code','Consolas',monospace; font-size:11px;}
+.find-snippet{flex:1; color:var(--text2); font-family:'Cascadia Code','Consolas',monospace; white-space:pre-wrap; overflow-wrap:anywhere;}
+.find-hit{background:rgba(255,205,0,0.4); color:var(--text); border-radius:2px;}
+:root[data-theme="dark"] .find-hit{background:rgba(255,205,0,0.32);}
+</style>
+</head>
+<body>
+<div class="app">
+
+  <div class="bar">
+    <div class="row rowtop">
+      <span id="root" class="mono rootlbl empty" onclick="openFolders()">Sessions folders…</span>
+      <button id="clearfilters" onclick="clearAllFilters()" disabled>
+        <svg class="ic" viewBox="0 0 24 24"><polygon points="21 4 3 4 10 12.5 10 19 14 21 14 12.5 21 4"/><line x1="3" y1="21" x2="21" y2="3"/></svg>
+        <span id="clearfilterslbl">Reapply filters</span>
+      </button>
+      <div class="toolend">
+        <button id="reportbtn" onclick="openReport()" title="Report — read every card the current filters show in one window: status note, tags and, on demand, the last thing Claude said. While the Hidden panel is open, hidden sessions are included too">
+          <svg class="ic" viewBox="0 0 24 24"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="8" y1="13" x2="16" y2="13"/><line x1="8" y1="17" x2="14" y2="17"/></svg>
+          Report
+        </button>
+        <button id="branchreportbtn" onclick="openBranchReport()" title="Branches &amp; worktrees — every branch and worktree the cards now on the board have a claim on, grouped by bucket. Follows the current filters, skips collapsed buckets, and takes in hidden sessions while the Hidden panel is open. Copies as a list, or as a git delete script">
+          <svg class="ic" viewBox="0 0 24 24"><line x1="6" y1="3" x2="6" y2="15"/><circle cx="18" cy="6" r="3"/><circle cx="6" cy="18" r="3"/><path d="M18 9a9 9 0 0 1-9 9"/></svg>
+          Branches
+        </button>
+        <div class="zoomctl">
+          <button class="zoombtn" onclick="zoomStep(-1)" title="Zoom out (Ctrl and −, or Ctrl + scroll down)">−</button>
+          <span id="zoomlbl" class="zoomlbl" title="Reset to 100%" onclick="zoomReset()">100%</span>
+          <button class="zoombtn" onclick="zoomStep(1)" title="Zoom in (Ctrl and +, or Ctrl + scroll up)">+</button>
+          <span class="zoomsep"></span>
+          <button class="zoombtn" onclick="zoomFit()" title="Zoom to fit — size the board to fill the window width">
+            <svg class="ic" viewBox="0 0 24 24" style="width:14px;height:14px;vertical-align:0;"><path d="M8 3H5a2 2 0 0 0-2 2v3M16 3h3a2 2 0 0 1 2 2v3M8 21H5a2 2 0 0 1-2-2v-3M16 21h3a2 2 0 0 1 2-2v-3"/></svg>
+          </button>
+        </div>
+        <span id="status" class="hint"></span>
+        <div class="pagectl" title="Scroll the board sideways — single chevron moves one column, double moves a full screen. Always lands on a column edge.">
+          <button class="pagebtn" id="bpg-pl" onclick="pageBoard(-1)" title="Back one screenful of columns">
+            <svg viewBox="0 0 24 24"><polyline points="17 5 10 12 17 19"/><polyline points="10 5 3 12 10 19"/></svg>
+          </button>
+          <button class="pagebtn" id="bpg-sl" onclick="stepBoard(-1)" title="Back one column">
+            <svg viewBox="0 0 24 24"><polyline points="15 5 8 12 15 19"/></svg>
+          </button>
+          <span class="pagesep"></span>
+          <button class="pagebtn" id="bpg-sr" onclick="stepBoard(1)" title="Forward one column">
+            <svg viewBox="0 0 24 24"><polyline points="9 5 16 12 9 19"/></svg>
+          </button>
+          <button class="pagebtn" id="bpg-pr" onclick="pageBoard(1)" title="Forward one screenful of columns">
+            <svg viewBox="0 0 24 24"><polyline points="7 5 14 12 7 19"/><polyline points="14 5 21 12 14 19"/></svg>
+          </button>
+        </div>
+        <!-- #menubadge repeats the Refresh button's pending-update badge, which is
+             out of sight inside the menu while the menu is shut. -->
+        <button id="appMenuBtn" class="iconbtn" onclick="toggleAppMenu(this)" aria-haspopup="menu" aria-expanded="false" title="Menu — Auto-refresh and Refresh, Theme, Tags at 0, the Recent filter sizes, the store (open its folder, reload, maintenance), the Claude usage JSON and the user manual">
+          <svg class="ic" viewBox="0 0 24 24"><line x1="4" y1="6" x2="20" y2="6"/><line x1="4" y1="12" x2="20" y2="12"/><line x1="4" y1="18" x2="20" y2="18"/></svg><span id="menubadge" class="badge" style="display:none;"></span>
+        </button>
+      </div>
+    </div>
+    <div class="row rowfilter" style="margin-top:8px;">
+      <button id="hiddenbtn" onclick="toggleHiddenView()" title="Show or hide the hidden-sessions panel">
+        <svg class="ic" viewBox="0 0 24 24"><path d="M3 12s3-7 9-7 9 7 9 7-3 7-9 7-9-7-9-7z"/><circle cx="12" cy="12" r="3"/><path d="M3 3l18 18"/></svg>
+        <span id="hcount" class="muted">(0)</span>
+      </button>
+      <button onclick="addBucket()" title="Add a new bucket at the top of the first column">
+        <svg class="ic" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg> bucket
+      </button>
+      <span class="searchwrap">
+        <input id="search" oninput="onSearchInput()" placeholder="Search sessions…" title="Searches titles, session ids, status notes, summary notes, tags, the repos/worktrees each session worked in, and the branches it committed on. | is OR — 123e4567|456a1234 finds cards matching either (used by ⋯ → Find all parent/children)." style="min-width:180px;" />
+        <button id="searchclear" type="button" onclick="clearSearch()" title="Clear search" hidden>&times;</button>
+      </span>
+      <button onclick="openFindDialog()" title="Find text inside the session .jsonl files (Ctrl+Shift+F)">
+        <svg class="ic" viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="M21 21l-4.3-4.3"/></svg>
+        Find in files
+      </button>
+      <span class="ctlgrp">
+        <span class="muted" style="font-size:12px;">Sort:</span>
+        <select id="sortmode" onchange="setSortMode(this.value)" title="Choose how cards are ordered within each column">
+          <option value="claude">Claude timestamp</option>
+          <option value="edited">Last edited</option>
+          <option value="tokens">Tokens (output)</option>
+          <option value="user">User</option>
+        </select>
+        <div id="sortdir" class="segctl">
+          <button class="segbtn" id="sortasc" onclick="setSortDir('asc')" title="Ascending (oldest first)">Asc</button>
+          <button class="segbtn" id="sortdesc" onclick="setSortDir('desc')" title="Descending (newest first)">Desc</button>
+        </div>
+      </span>
+      <span class="ctlgrp">
+        <span class="muted" style="font-size:12px;">Recent:</span>
+        <!-- The two size buttons are numbered and titled by updateRecentFilterUI,
+             from the sizes chosen in the ☰ menu's "Recent filter sizes…". -->
+        <div id="recentfilter" class="segctl" title="Show only the sessions you most recently resumed in VS Code — the ones carrying the &lt;n/&gt; badge — and the cards you have never resumed from here, so a new session or item stays in view. Combines with the tag filter, day filter and search. Right-click a size to retype it, or set both in the ☰ menu (Recent filter sizes…).">
+          <button class="segbtn" id="recoff" onclick="setRecentFilter(0)" title="No recent-open filter">Off</button>
+          <button class="segbtn" id="recsmall" onclick="setRecentFilterAt(0)" oncontextmenu="beginRecentSizeEdit(0,event)"></button>
+          <button class="segbtn" id="reclarge" onclick="setRecentFilterAt(1)" oncontextmenu="beginRecentSizeEdit(1,event)"></button>
+        </div>
+      </span>
+      <span class="ctlgrp">
+        <span class="muted" style="font-size:12px;">Type:</span>
+        <div id="typefilter" class="segctl" title="Show both kinds of card, or narrow the board to one kind: Claude sessions read from disk, or the non-Claude items you added by hand. Combines with the tag filter, day filter, recent-open window and search.">
+          <button class="segbtn" id="typeall" onclick="setTypeFilter('all')" title="All — both Claude sessions and non-Claude items">All</button>
+          <button class="segbtn" id="typeitems" onclick="setTypeFilter('items')" title="Items only — just the non-Claude items you added by hand">I</button>
+          <button class="segbtn" id="typesessions" onclick="setTypeFilter('sessions')" title="Sessions only — just the Claude sessions read from the sessions folder">S</button>
+        </div>
+      </span>
+      <span class="ctlgrp" id="projectctl" style="display:none;" title="Show only the sessions from one of the watched folders — one folder per Claude Code project. Non-Claude items always show">
+        <span class="muted" style="font-size:12px;">Project:</span>
+        <div id="projectfilter" class="segctl"></div>
+      </span>
+      <!-- The Code filter, labelled with the icon a card's branches button carries
+           (MENU_IC.worktree, lucide folder-git-2) — the same "this session committed
+           code" fact. updateCodeFilterUI titles the label with the filter's state. -->
+      <label id="codefilterlbl" class="muted" style="display:flex; align-items:center; gap:5px; cursor:pointer; font-size:12px; white-space:nowrap;">
+        <svg class="ic" viewBox="0 0 24 24" style="width:14px; height:14px; vertical-align:0;"><path d="M18 19a5 5 0 0 1-5-5v8"/><path d="M9 20H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h3.9a2 2 0 0 1 1.69.9l.81 1.2a2 2 0 0 0 1.67.9H20a2 2 0 0 1 2 2v5"/><circle cx="13" cy="12" r="2"/><circle cx="20" cy="19" r="2"/></svg>
+        <input type="checkbox" id="codefilter" onclick="cycleCodeFilter()" aria-label="Code filter" style="margin:0; cursor:pointer; width:auto;" />
+      </label>
+      <!-- The checklist filter, labelled with a checklist (lucide list-todo). Its box
+           reads like the badge a card wears in front of its title: ticked shows the
+           cards whose checklists are all ticked, unticked the ones with boxes still to
+           tick. updateChecklistFilterUI titles the label with the filter's state. -->
+      <label id="checklistfilterlbl" class="muted" style="display:flex; align-items:center; gap:5px; cursor:pointer; font-size:12px; white-space:nowrap;">
+        <svg class="ic" viewBox="0 0 24 24" style="width:14px; height:14px; vertical-align:0;"><rect x="3" y="5" width="6" height="6" rx="1"/><path d="m3 17 2 2 4-4"/><path d="M13 6h8"/><path d="M13 12h8"/><path d="M13 18h8"/></svg>
+        <input type="checkbox" id="checklistfilter" onclick="cycleChecklistFilter()" aria-label="Checklist filter" style="margin:0; cursor:pointer; width:auto;" />
+      </label>
+      <!-- The parked filter, labelled with a tag (lucide tag) drawn in the colour a
+           parked chip takes, so it reads as "the yellow tags". Ticked shows only the
+           cards with a parked tag, unticked hides them. updateParkedFilterUI titles
+           the label with the filter's state. -->
+      <label id="parkedfilterlbl" class="muted" style="display:flex; align-items:center; gap:5px; cursor:pointer; font-size:12px; white-space:nowrap;">
+        <svg class="ic" viewBox="0 0 24 24" style="width:14px; height:14px; vertical-align:0; color:var(--seq-stale);"><path d="M12.586 2.586A2 2 0 0 0 11.172 2H4a2 2 0 0 0-2 2v7.172a2 2 0 0 0 .586 1.414l8.704 8.704a2.426 2.426 0 0 0 3.42 0l6.58-6.58a2.426 2.426 0 0 0 0-3.42z"/><circle cx="7.5" cy="7.5" r=".5" fill="currentColor"/></svg>
+        <input type="checkbox" id="parkedfilter" onclick="cycleParkedFilter()" aria-label="Parked filter" style="margin:0; cursor:pointer; width:auto;" />
+      </label>
+      <span class="ctlgrp stacked">
+        <span class="muted" style="font-size:12px;">Filter:</span>
+        <div id="dayfilter" class="segctl stacked" title="Quick-filter cards by when they were last edited or last active. Ctrl+click to select several windows, shift+click for a range. Combines with the tag filter and search."></div>
+      </span>
+    </div>
+  </div>
+
+  <div class="tagwrap">
+    <div class="row">
+      <input type="checkbox" id="taggedonly" onclick="cycleTaggedFilter()" style="margin:0; cursor:pointer;" />
+      <span class="ctlgrp">
+        <span class="muted" style="font-size:11px;">Tags:</span>
+        <div id="tagmode" class="segctl tiny" title="How the ticked tag chips combine. OR: a card carrying any one of them shows. AND: only a card carrying every one of them shows. A crossed chip hides its cards either way. Remembered between runs.">
+          <button class="segbtn" id="tagmodeor" onclick="setTagFilterMode('or')" title="OR — show a card that carries any of the ticked tags">OR</button>
+          <button class="segbtn" id="tagmodeand" onclick="setTagFilterMode('and')" title="AND — show only a card that carries every ticked tag">AND</button>
+        </div>
+      </span>
+      <span id="tagbar"></span>
+      <input id="newtag" placeholder="+ new tag" style="height:var(--ctl-h); padding:0 8px; width:100px; font-size:11px;" />
+    </div>
+  </div>
+
+  <div id="hiddenPanel" class="bar" style="display:none;"></div>
+
+  <div id="emptyState" class="empty info" style="display:none;"></div>
+
+  <div id="board" class="board"></div>
+</div>
+
+<!-- Find-in-files dialog. Hidden until the toolbar button (or Ctrl+Shift+F) opens
+     it. The search runs host-side over the .jsonl files of the sessions the UI
+     decides are in scope (see runFind / findCandidateIds). -->
+<div id="findModal" class="modal-overlay" style="display:none;">
+  <div class="modal" role="dialog" aria-modal="true" aria-label="Find in files">
+    <div class="modal-head">
+      <strong>
+        <svg class="ic" viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="M21 21l-4.3-4.3"/></svg>
+        Find in files
+      </strong>
+      <button class="iconbtn" onclick="closeFindDialog()" title="Close (Esc)" style="font-size:15px;">✕</button>
+    </div>
+    <div class="modal-body">
+      <div class="row">
+        <input id="findQuery" placeholder="Text to find in the session .jsonl files…" style="flex:1; min-width:240px;" />
+        <button id="findRunBtn" onclick="runFind()">
+          <svg class="ic" viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="M21 21l-4.3-4.3"/></svg>
+          Search
+        </button>
+      </div>
+      <div class="row" style="margin-top:9px; gap:16px;">
+        <label class="findopt"><input type="checkbox" id="findMatchCase"> Match case</label>
+        <label class="findopt" title="Match whole words only"><input type="checkbox" id="findWholeWord"> Whole word</label>
+        <label class="findopt" title="Treat the query as a .NET regular expression"><input type="checkbox" id="findRegex"> Regex</label>
+        <label class="findopt"><input type="checkbox" id="findHidden"> Include hidden sessions</label>
+      </div>
+      <div class="row" style="margin-top:9px; gap:8px;">
+        <span class="muted" style="font-size:12px;">Last activity from</span>
+        <input type="datetime-local" id="findFrom" style="font-size:12px;" />
+        <span class="muted" style="font-size:12px;">to</span>
+        <input type="datetime-local" id="findTo" style="font-size:12px;" />
+        <button class="iconbtn-card" onclick="clearFindDates()" title="Clear the date range" style="font-size:11px;">Clear dates</button>
+      </div>
+      <div class="hint" style="margin-top:8px;">Searches the sessions the board is currently showing (all active filters and the search box apply), plus hidden ones if ticked. Non-Claude items have no file and are never searched.</div>
+      <div id="findSummary" class="hint" style="margin-top:10px;"></div>
+      <div id="findResults" class="find-results"></div>
+    </div>
+  </div>
+</div>
+
+<!-- Fork-session dialog. Opened by the ⋯ menu's "Fork this session". It asks for
+     the fork's first prompt because the CLI only writes the forked .jsonl — and
+     so the board only gets its card — once a first message is sent: with a
+     prompt, the terminal sends it on open and the card lands within seconds.
+     Left empty, the fork still opens and the card waits for the first thing
+     typed into the terminal. -->
+<div id="forkModal" class="modal-overlay" style="display:none;">
+  <div class="modal" role="dialog" aria-modal="true" aria-label="Fork this session" style="width:min(640px,100%);">
+    <div class="modal-head">
+      <strong>
+        <svg class="ic" viewBox="0 0 24 24"><circle cx="12" cy="18" r="3"/><circle cx="6" cy="6" r="3"/><circle cx="18" cy="6" r="3"/><path d="M18 9v2c0 .6-.4 1-1 1H7c-.6 0-1-.4-1-1V9"/><path d="M12 12v3"/></svg>
+        Fork this session
+      </strong>
+      <button class="iconbtn" onclick="closeForkDialog()" title="Close (Esc)" style="font-size:15px;">✕</button>
+    </div>
+    <div class="modal-body">
+      <div id="forkFromTitle" class="hint" style="margin-top:0;"></div>
+      <textarea id="forkPrompt" class="note-edit" placeholder="First prompt for the fork — sent the moment the terminal opens…" style="margin-top:9px; min-height:110px; max-height:none;"></textarea>
+      <div class="hint" style="margin-top:8px;">The fork opens in a terminal window, seeded with this session's full history — this session is untouched. With a prompt, the fork's card lands on the board within seconds; left empty, the card waits for the first thing you type in the terminal.</div>
+      <div class="row" style="margin-top:10px; justify-content:flex-end; gap:8px;">
+        <button onclick="closeForkDialog()">Cancel (Esc)</button>
+        <button onclick="confirmFork()">
+          <svg class="ic" viewBox="0 0 24 24"><circle cx="12" cy="18" r="3"/><circle cx="6" cy="6" r="3"/><circle cx="18" cy="6" r="3"/><path d="M18 9v2c0 .6-.4 1-1 1H7c-.6 0-1-.4-1-1V9"/><path d="M12 12v3"/></svg>
+          Fork this session (Ctrl+Enter)
+        </button>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- Generic ask/confirm dialog (askModal). Replaces window.prompt/confirm, which
+     ignored the theme and zoom and blocked the WebView's message pump. -->
+<div id="foldersModal" class="modal-overlay" style="display:none;">
+  <div class="modal" role="dialog" aria-modal="true" aria-label="Sessions folders" style="width:min(640px,100%);">
+    <div class="modal-head">
+      <strong>Sessions folders</strong>
+      <button class="iconbtn" id="foldersX" title="Close (Esc)" style="font-size:15px;">✕</button>
+    </div>
+    <div class="modal-body" id="foldersBody"></div>
+  </div>
+</div>
+<div id="maintModal" class="modal-overlay" style="display:none;">
+  <div class="modal" role="dialog" aria-modal="true" aria-label="Store maintenance">
+    <div class="modal-head">
+      <strong>Store maintenance</strong>
+      <span style="display:flex; align-items:center; gap:6px;">
+        <button class="iconbtn" id="maintRefresh" title="Measure again">
+          <svg class="ic" viewBox="0 0 24 24"><path d="M20 11A8 8 0 1 0 12 20a8 8 0 0 0 7-4M20 5v6h-6"/></svg>
+        </button>
+        <button class="iconbtn" id="maintX" title="Close (Esc)" style="font-size:15px;">✕</button>
+      </span>
+    </div>
+    <div class="modal-body" id="maintBody"></div>
+  </div>
+</div>
+<div id="askModal" class="modal-overlay" style="display:none;">
+  <div class="modal" role="dialog" aria-modal="true" aria-labelledby="askTitle" style="width:min(520px,100%);">
+    <div class="modal-head">
+      <strong id="askTitle"></strong>
+      <button class="iconbtn" id="askX" title="Close (Esc)" style="font-size:15px;">✕</button>
+    </div>
+    <div class="modal-body">
+      <div id="askBody" class="hint" style="margin-top:0; font-size:12.5px; white-space:pre-wrap;"></div>
+      <input id="askInput" style="display:none;" />
+      <div class="row" style="margin-top:12px; justify-content:flex-end; gap:8px;">
+        <button id="askCancel">Cancel (Esc)</button>
+        <button id="askAlt" style="display:none;"></button>
+        <button id="askOk"></button>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- Claude usage JSON viewer. The title bar carries only the 5-hour and 7-day
+     windows; this shows the response body behind them whole, so the per-model
+     caps, the credit pool and whatever the endpoint starts sending next are one
+     click away without the app having to learn each new key first. -->
+<div id="usageModal" class="modal-overlay" style="display:none;">
+  <div class="modal" role="dialog" aria-modal="true" aria-label="Claude usage JSON">
+    <div class="modal-head">
+      <strong>Claude usage JSON</strong>
+      <span style="display:flex; align-items:center; gap:6px;">
+        <button class="iconbtn" id="usageCopy" title="Copy the JSON to the clipboard">
+          <svg class="ic" viewBox="0 0 24 24"><rect x="9" y="9" width="11" height="11" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg>
+        </button>
+        <button class="iconbtn" id="usagePoll" title="Read the usage endpoint again now (the host rate-limits it)">
+          <svg class="ic" viewBox="0 0 24 24"><path d="M20 11A8 8 0 1 0 12 20a8 8 0 0 0 7-4M20 5v6h-6"/></svg>
+        </button>
+        <button class="iconbtn" id="usageX" title="Close (Esc)" style="font-size:15px;">✕</button>
+      </span>
+    </div>
+    <div class="modal-body">
+      <div id="usageJsonMeta" class="hint" style="margin-top:0; font-size:12px;"></div>
+      <pre id="usageJson" class="usage-json"></pre>
+    </div>
+  </div>
+</div>
+
+<!-- Recent filter sizes: the two numbers the toolbar's Recent buttons offer.
+     Opened from the ☰ menu; the hint, the boxes' limit and the Reset label are
+     filled in by openRecentSizes, so the numbers live in the script alone. -->
+<div id="recentSizesModal" class="modal-overlay" style="display:none;">
+  <div class="modal" role="dialog" aria-modal="true" aria-labelledby="recentSizesTitle" style="width:min(460px,100%);">
+    <div class="modal-head">
+      <strong id="recentSizesTitle">Recent filter sizes</strong>
+      <button class="iconbtn" id="recentSizesX" title="Close (Esc)" style="font-size:15px;">✕</button>
+    </div>
+    <div class="modal-body">
+      <div id="recentSizesHint" class="hint" style="margin-top:0; font-size:12.5px;"></div>
+      <div class="row" style="margin-top:12px;">
+        <label for="recentSizeA" style="font-size:12.5px;">Sizes</label>
+        <input id="recentSizeA" type="number" min="1" step="1" style="width:5.5em;" aria-label="First size" oninput="checkRecentSizes()" />
+        <span class="muted" style="font-size:12.5px;">and</span>
+        <input id="recentSizeB" type="number" min="1" step="1" style="width:5.5em;" aria-label="Second size" oninput="checkRecentSizes()" />
+      </div>
+      <div id="recentSizesErr" class="hint" role="alert" style="margin-top:6px; min-height:1.4em; color:var(--warn-fg);"></div>
+      <div class="row" style="margin-top:8px; justify-content:space-between;">
+        <button id="recentSizesReset"></button>
+        <span class="row">
+          <button id="recentSizesCancel">Cancel (Esc)</button>
+          <button id="recentSizesOk">OK</button>
+        </span>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- Maximised-card view: a single card at full window size. Empty and hidden
+     until a card's maximise button fills it in (renderCardMax). -->
+<div id="cardMaxOverlay" class="cardmax-overlay" style="display:none;" role="dialog" aria-label="Maximised card"></div>
+<div id="reportOverlay" class="report-overlay" style="display:none;" role="dialog" aria-label="Report"></div>
+<div id="branchOverlay" class="report-overlay" style="display:none;" role="dialog" aria-label="Branches and worktrees"></div>
+<!-- One transcript image at full size, over whatever is underneath. Empty and
+     hidden until an image is clicked (openImgView); zoom and drag in wireImgView. -->
+<div id="imgOverlay" class="img-overlay" style="display:none;" role="dialog" aria-label="Image"></div>
+
+<!-- The ⋯ menu shared by every card view. Filled in and positioned by
+     openCardMenu; empty and hidden the rest of the time. -->
+<div id="cardMenu" class="cardmenu" role="menu"></div>
+
+<!-- The ☰ menu: the folder bar's settings and utilities. Static markup, so the
+     Auto-refresh box and the theme buttons keep their ids for the state hydration
+     and updateThemeUI whether the menu is up or not; toggleAppMenu shows and
+     places it. Rows marked "stay" are settings and keep the menu open; the rest
+     are commands and close it (appMenuClick). The Refresh button is a command
+     riding on the Auto-refresh setting row, so it carries appmenu-cmd to close the
+     menu the way a command row does. -->
+<div id="appMenu" class="cardmenu appmenu" role="menu" aria-label="Menu" onclick="appMenuClick(event)" onkeydown="appMenuKey(event)">
+  <div class="cardmenu-item stay appmenu-auto">
+    <label title="Rescan the sessions folders as they change — the app watches them. Off, the board waits for the Refresh button beside this, and the status text says so">
+      <input type="checkbox" id="auto" onchange="toggleAuto()"> Auto-refresh
+    </label>
+    <button id="refbtn" class="iconbtn appmenu-cmd" onclick="manualRefresh()" title="Refresh — rescan the sessions folder now">
+      <svg class="ic" viewBox="0 0 24 24"><path d="M20 11A8 8 0 1 0 12 20a8 8 0 0 0 7-4M20 5v6h-6"/></svg><span id="badge" class="badge" style="display:none;"></span>
+    </button>
+  </div>
+  <div class="cardmenu-item stay appmenu-theme" title="Switch the colour theme, or follow the OS">
+    <span>Theme</span>
+    <div id="thememode" class="segctl compact">
+      <button class="segbtn" id="theme-system" onclick="setTheme('system')" title="System — follow the OS theme">S</button>
+      <button class="segbtn" id="theme-light" onclick="setTheme('light')" title="Light — always light">L</button>
+      <button class="segbtn" id="theme-dark" onclick="setTheme('dark')" title="Dark — always dark">D</button>
+    </div>
+  </div>
+  <div class="cardmenu-item stay appmenu-seg" title="What the tag bar does with a chip left at 0 while a filter narrows the counts: take it off the bar, or leave it there greyed out">
+    <span>Tags at 0</span>
+    <div id="zerotags" class="segctl compact words">
+      <button class="segbtn" id="zerotags-hide" onclick="setZeroTagChips('hide')" title="Hide — a chip at 0 leaves the tag bar while a filter narrows the counts">Hide</button>
+      <button class="segbtn" id="zerotags-grey" onclick="setZeroTagChips('grey')" title="Grey — a chip at 0 stays on the tag bar, greyed out">Grey</button>
+    </div>
+  </div>
+  <button class="cardmenu-item" role="menuitem" onclick="openRecentSizes()" title="Choose the two numbers the toolbar's Recent buttons offer — how many of your most recently resumed sessions each one shows">
+    <svg class="ic" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><polyline points="12 7 12 12 15.5 14"/></svg>Recent filter sizes…
+  </button>
+  <div class="cardmenu-sep"></div>
+  <button class="cardmenu-item" role="menuitem" onclick="send(MSG.openStoreFolder)" title="Reveal organiser.json's containing folder in Explorer">
+    <svg class="ic" viewBox="0 0 24 24"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></svg>Open CSO db folder
+  </button>
+  <button class="cardmenu-item" role="menuitem" onclick="flushSave(); send(MSG.reloadStore)" title="Re-read organiser.json from disk (after editing it by hand). Normally automatic: the app watches the file. The file wins over anything unsaved here">
+    <svg class="ic" viewBox="0 0 24 24"><path d="M21 12a9 9 0 1 1-2.64-6.36M21 3v6h-6"/></svg>Reload db
+  </button>
+  <button class="cardmenu-item" role="menuitem" onclick="openMaintenance()" title="What organiser.json is carrying: cards flagged deleted (restore them), cards whose session is gone from disk (remove them), snapshots and the image cache">
+    <svg class="ic" viewBox="0 0 24 24"><path d="M14.7 6.3a1 1 0 0 0 0 1.4l1.6 1.6a1 1 0 0 0 1.4 0l3.77-3.77a6 6 0 0 1-7.94 7.94l-6.91 6.91a2.12 2.12 0 0 1-3-3l6.91-6.91a6 6 0 0 1 7.94-7.94l-3.76 3.76z"/></svg>Maintenance…
+  </button>
+  <div class="cardmenu-sep"></div>
+  <button class="cardmenu-item" role="menuitem" onclick="openUsageJson()" title="The whole response from the Claude usage endpoint, including the per-model caps and credit pool the title bar's 5h and 7d figures leave out">
+    <svg class="ic" viewBox="0 0 24 24"><path d="M8 3H7a2 2 0 0 0-2 2v5a2 2 0 0 1-2 2 2 2 0 0 1 2 2v5a2 2 0 0 0 2 2h1"/><path d="M16 3h1a2 2 0 0 1 2 2v5a2 2 0 0 0 2 2 2 2 0 0 0-2 2v5a2 2 0 0 1-2 2h-1"/></svg>Claude usage JSON…
+  </button>
+  <button class="cardmenu-item" role="menuitem" onclick="send(MSG.openDocs)" title="Open the user manual (Quick Start, User Guide, FAQ…) in a viewer window; if it is already open, this brings it to the front">
+    <svg class="ic" viewBox="0 0 24 24"><path d="M12 7v14"/><path d="M16 12h2"/><path d="M16 8h2"/><path d="M3 18a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1h5a4 4 0 0 1 4 4 4 4 0 0 1 4-4h5a1 1 0 0 1 1 1v13a1 1 0 0 1-1 1h-6a3 3 0 0 0-3 3 3 3 0 0 0-3-3z"/><path d="M6 12h2"/><path d="M6 8h2"/></svg>User manual
+  </button>
+</div>
+<div id="tagList" class="taglist" role="listbox"></div>
+
+<!-- The board script, in order (see wwwroot/js). 00-host.js says which host the
+     page is in (the web host serves its own copy); 00-web-bridge.js is the bridge
+     when that is a browser. -->
+<script src="js/00-host.js"></script>
+<script src="js/00-web-bridge.js"></script>
+<script src="js/01-state.js"></script>
+<script src="js/02-bridge.js"></script>
+<script src="js/03-store-cards.js"></script>
+<script src="js/04-view.js"></script>
+<script src="js/05-items-sort-filters.js"></script>
+<script src="js/06-layout.js"></script>
+<script src="js/07-host-panels.js"></script>
+<script src="js/08-tags-dialogs-filters.js"></script>
+<script src="js/09-cards-edit.js"></script>
+<script src="js/10-render.js"></script>
+<script src="js/11-markdown-images.js"></script>
+<script src="js/12-card-max.js"></script>
+<script src="js/13-reports.js"></script>
+<script src="js/14-hidden-find-boot.js"></script>
+</body>
+</html>

@@ -1,0 +1,25 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!-- The web host: the board served to a browser on this machine, over the same
+       BoardHost the desktop window wraps. Plain net10.0 plus the ASP.NET Core
+       shared framework (Kestrel), so it builds and runs anywhere .NET does; the
+       desktop exe starts it from its serve switch. -->
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <AssemblyName>SessionOrganiser.Server</AssemblyName>
+    <RootNamespace>SessionOrganiser</RootNamespace>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <FrameworkReference Include="Microsoft.AspNetCore.App" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\Core\SessionOrganiser.Core.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <InternalsVisibleTo Include="SessionOrganiser.Tests" />
+  </ItemGroup>
+
+</Project>

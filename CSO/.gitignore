@@ -1,0 +1,84 @@
+# Visual Studio / Rider local state
+.vs/
+.idea/
+*.suo
+*.user
+*.userosscache
+*.sln.docstates
+*.userprefs
+
+# Build output (also covered by repo-root .gitignore, kept here for clarity)
+bin/
+obj/
+[Dd]ebug/
+[Rr]elease/
+x64/
+x86/
+[Ww][Ii][Nn]32/
+[Aa][Rr][Mm]/
+[Aa][Rr][Mm]64/
+[Oo]ut/
+[Ll]og/
+[Ll]ogs/
+
+# MSBuild / NuGet
+*.binlog
+project.lock.json
+project.fragment.lock.json
+artifacts/
+*.nupkg
+*.snupkg
+*.nuget.props
+*.nuget.targets
+
+# Roslyn / analyzer caches
+.vs/projectevaluation/
+*.cache
+*.tlog
+*.lastbuildstate
+
+# Test results
+[Tt]est[Rr]esult*/
+*.coverage
+*.coveragexml
+coverage*.json
+coverage*.xml
+coverage*.info
+
+# Publish output
+[Pp]ublish/
+PublishProfiles/*.user
+*.[Pp]ublish.xml
+*.azurePubxml
+*.pubxml.user
+
+# WebView2 runtime cache (created next to the exe at runtime)
+**/SessionOrganiser.exe.WebView2/
+**/WebView2/
+
+# ClickOnce / app packaging
+*.appx
+*.appxbundle
+*.msix
+*.msixbundle
+AppPackages/
+BundleArtifacts/
+
+# JetBrains ReSharper / dotCover
+_ReSharper*/
+*.[Rr]e[Ss]harper
+*.DotSettings.user
+
+# OS detritus
+Thumbs.db
+ehthumbs.db
+Desktop.ini
+$RECYCLE.BIN/
+.DS_Store
+
+# Local secrets / overrides
+appsettings.*.local.json
+*.local.json
+secrets.json
+.env
+.env.local

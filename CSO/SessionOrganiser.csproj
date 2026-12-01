@@ -1,0 +1,69 @@
+﻿<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <TargetFramework>net10.0-windows</TargetFramework>
+    <UseWPF>true</UseWPF>
+    <AssemblyName>SessionOrganiser</AssemblyName>
+    <RootNamespace>SessionOrganiser</RootNamespace>
+    <ApplicationManifest>app.manifest</ApplicationManifest>
+    <ApplicationIcon>app.ico</ApplicationIcon>
+    <!-- The Core library, the web host and the test project live in subfolders;
+         keep their sources and output out of the app's default globs (Compile,
+         None, EmbeddedResource). -->
+    <DefaultItemExcludes>$(DefaultItemExcludes);Core\**;Server\**;Tests\**</DefaultItemExcludes>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="Core\SessionOrganiser.Core.csproj" />
+    <!-- The web host, for the serve switch. It brings the ASP.NET Core shared framework
+         with it: the .NET SDK has it, and a self-contained publish bundles it. -->
+    <ProjectReference Include="Server\SessionOrganiser.Server.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <InternalsVisibleTo Include="SessionOrganiser.Tests" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <Resource Include="app.ico" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Microsoft.Web.WebView2" />
+  </ItemGroup>
+
+  <!-- Ship the HTML UI next to the exe -->
+  <ItemGroup>
+    <None Update="wwwroot\index.html">
+      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+    </None>
+    <None Update="wwwroot\js\**">
+      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+    </None>
+    <None Update="wwwroot\docs.html">
+      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+    </None>
+    <!-- The app's icon, for a browser's tab or app window when the board is served. -->
+    <None Update="wwwroot\favicon.ico">
+      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+    </None>
+  </ItemGroup>
+
+  <!-- Ship the manual next to the exe, under wwwroot\docs, mirroring the repo
+       layout (README.md at the top, the guides in docs\) so every relative
+       link between the Markdown files keeps working verbatim. wwwroot is
+       already served over the app.local virtual host, which lets docs.html
+       fetch these same-origin. -->
+  <ItemGroup>
+    <None Update="README.md" Link="wwwroot\docs\README.md">
+      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+    </None>
+    <!-- %(RecursiveDir) here is relative to the project root (the SDK's default
+         None glob claimed these), so it already starts with "docs\". -->
+    <None Update="docs\**" Link="wwwroot\docs\%(RecursiveDir)%(Filename)%(Extension)">
+      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+    </None>
+  </ItemGroup>
+
+</Project>

@@ -1,0 +1,30 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!-- Most of what is tested lives in SessionOrganiser.Core (plain net10.0). The
+       app project is referenced too, for the pure helpers still on MainWindow,
+       and that is what pins the windows TFM. Nothing here opens a window. -->
+  <PropertyGroup>
+    <TargetFramework>net10.0-windows</TargetFramework>
+    <UseWPF>true</UseWPF>
+    <!-- xUnit v3 test projects are executables. dotnet test runs them through
+         Microsoft.Testing.Platform (switched on in global.json). -->
+    <OutputType>Exe</OutputType>
+    <IsPackable>false</IsPackable>
+    <IsTestProject>true</IsTestProject>
+    <RootNamespace>SessionOrganiser.Tests</RootNamespace>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="xunit.v3" />
+    <!-- These two keep Visual Studio's Test Explorer working over VSTest. -->
+    <PackageReference Include="xunit.runner.visualstudio" />
+    <PackageReference Include="Microsoft.NET.Test.Sdk" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\Core\SessionOrganiser.Core.csproj" />
+    <ProjectReference Include="..\Server\SessionOrganiser.Server.csproj" />
+    <ProjectReference Include="..\SessionOrganiser.csproj" />
+  </ItemGroup>
+
+</Project>

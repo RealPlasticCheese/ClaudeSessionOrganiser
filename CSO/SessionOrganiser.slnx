@@ -1,0 +1,12 @@
+<Solution>
+  <Folder Name="/Core/">
+    <Project Path="Core/SessionOrganiser.Core.csproj" />
+  </Folder>
+  <Folder Name="/Server/">
+    <Project Path="Server/SessionOrganiser.Server.csproj" />
+  </Folder>
+  <Folder Name="/Tests/">
+    <Project Path="Tests/SessionOrganiser.Tests.csproj" />
+  </Folder>
+  <Project Path="SessionOrganiser.csproj" />
+</Solution>

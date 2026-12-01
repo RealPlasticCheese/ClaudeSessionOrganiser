@@ -1,0 +1,21 @@
+<Window x:Class="SessionOrganiser.ServerWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Title="Claude Session Organiser — web server" Width="540" SizeToContent="Height"
+        ResizeMode="CanMinimize" WindowStartupLocation="CenterScreen"
+        Icon="app.ico">
+    <StackPanel Margin="18,16,18,16">
+        <TextBlock x:Name="Heading" FontSize="15" FontWeight="SemiBold" TextWrapping="Wrap"
+                   Text="Starting the board's web server…" />
+        <TextBox x:Name="Address" Margin="0,10,0,0" IsReadOnly="True" BorderThickness="0" Background="Transparent"
+                 FontFamily="Consolas" FontSize="14" Visibility="Collapsed" />
+        <TextBlock x:Name="Detail" Margin="0,10,0,0" TextWrapping="Wrap" Foreground="#555" />
+        <StackPanel Orientation="Horizontal" Margin="0,16,0,0" HorizontalAlignment="Right">
+            <Button x:Name="OpenButton" Content="Open in browser" Padding="14,5" IsEnabled="False" IsDefault="True" Click="OnOpen" />
+            <Button x:Name="AppButton" Content="Open as app" Padding="14,5" Margin="8,0,0,0" IsEnabled="False" Click="OnOpenApp"
+                    ToolTipService.ShowOnDisabled="True" />
+            <Button x:Name="CopyButton" Content="Copy link" Padding="14,5" Margin="8,0,0,0" IsEnabled="False" Click="OnCopy" />
+            <Button x:Name="StopButton" Content="Stop" Padding="14,5" Margin="8,0,0,0" Click="OnStop" />
+        </StackPanel>
+    </StackPanel>
+</Window>

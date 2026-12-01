@@ -1,0 +1,363 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Claude Session Organiser — Manual</title>
+<link rel="icon" href="favicon.ico" />
+<script>
+// Theme: the host passes the organiser's preference (?theme=system|light|dark);
+// "system" follows the OS live. Seeded before first paint to avoid a flash.
+const themePref = new URLSearchParams(location.search).get('theme') || 'system';
+const themeMql = matchMedia('(prefers-color-scheme: dark)');
+function applyTheme(){
+  document.documentElement.dataset.theme =
+    themePref === 'light' ? 'light'
+    : themePref === 'dark' ? 'dark'
+    : (themeMql.matches ? 'dark' : 'light');
+}
+applyTheme();
+themeMql.addEventListener('change', () => { if (themePref === 'system') applyTheme(); });
+</script>
+<style>
+/* Palette mirrors wwwroot/index.html so the manual matches the board. */
+:root{
+  --bg:#faf9f5; --surface:#ffffff; --surface2:#f1efe8; --surface3:#e9e7df;
+  --text:#1f1e1c; --text2:#5f5e5a; --text3:#8a8980;
+  --border:rgba(0,0,0,0.12); --border2:rgba(0,0,0,0.22);
+  --info-bg:#e6f1fb; --info-fg:#0c447c;
+  --radius:8px;
+  --font:'Segoe UI',system-ui,-apple-system,sans-serif;
+  --mono:'Cascadia Code','Consolas',monospace;
+}
+:root[data-theme="dark"]{
+  --bg:#1f1e1c; --surface:#2b2a27; --surface2:#34332f; --surface3:#3d3c37;
+  --text:#f1efe8; --text2:#b4b2a9; --text3:#888780;
+  --border:rgba(255,255,255,0.14); --border2:rgba(255,255,255,0.28);
+  --info-bg:#0c447c; --info-fg:#cfe3fb;
+}
+*{box-sizing:border-box;}
+*{scrollbar-width:thin; scrollbar-color:var(--border2) transparent;}
+::-webkit-scrollbar{width:10px; height:10px;}
+::-webkit-scrollbar-track{background:transparent;}
+::-webkit-scrollbar-thumb{background:var(--border2); border-radius:6px; border:2px solid transparent; background-clip:padding-box;}
+::-webkit-scrollbar-corner{background:transparent;}
+html,body{margin:0; height:100%;}
+body{background:var(--bg); color:var(--text); font-family:var(--font); font-size:13.5px; overflow:hidden;}
+.wrap{display:flex; height:100%;}
+/* ---- sidebar ---- */
+nav{flex:0 0 232px; border-right:0.5px solid var(--border2); background:var(--surface); padding:12px 10px; overflow-y:auto; display:flex; flex-direction:column; gap:2px;}
+.nav-title{font-size:12px; font-weight:600; color:var(--text3); text-transform:uppercase; letter-spacing:0.6px; padding:4px 10px 8px;}
+nav a{display:block; padding:6px 10px; border-radius:6px; color:var(--text); text-decoration:none; font-size:13px; cursor:pointer;}
+nav a:hover{background:var(--surface2);}
+nav a.active{background:var(--info-bg); color:var(--info-fg); font-weight:600;}
+.nav-foot{margin-top:auto; padding:10px; font-size:11px; color:var(--text3); line-height:1.5;}
+/* ---- main pane ---- */
+.main{flex:1; min-width:0; display:flex; flex-direction:column;}
+.topbar{flex:0 0 auto; display:flex; align-items:center; gap:8px; padding:8px 14px; border-bottom:0.5px solid var(--border); background:var(--surface);}
+.topbar button{font-family:inherit; font-size:14px; color:var(--text); background:var(--surface); border:0.5px solid var(--border2); border-radius:6px; padding:2px 10px; cursor:pointer; line-height:1.4;}
+.topbar button:hover{background:var(--surface2);}
+.topbar button:disabled{opacity:0.35; cursor:default;}
+.crumb{font-family:var(--mono); font-size:11.5px; color:var(--text3);}
+#scroll{flex:1; overflow-y:auto;}
+.content{max-width:920px; padding:22px 30px 70px; line-height:1.55;}
+/* ---- rendered markdown ---- */
+.content h1{font-size:1.65em; border-bottom:1px solid var(--border2); padding-bottom:8px; margin:8px 0 14px;}
+.content h2{font-size:1.3em; border-bottom:0.5px solid var(--border); padding-bottom:5px; margin:26px 0 10px;}
+.content h3{font-size:1.1em; margin:22px 0 8px;}
+.content h4{font-size:1em; margin:18px 0 6px;}
+.content p{margin:8px 0;}
+.content a{color:var(--info-fg);}
+.content code{font-family:var(--mono); font-size:12px; background:var(--surface2); border-radius:4px; padding:1px 5px;}
+.content pre{background:var(--surface2); border:0.5px solid var(--border); border-radius:var(--radius); padding:10px 14px; overflow-x:auto; margin:10px 0;}
+.content pre code{background:none; padding:0; font-size:12px; line-height:1.5;}
+.content blockquote{margin:12px 0; padding:9px 14px; border-left:3px solid var(--border2); background:var(--surface2); border-radius:0 var(--radius) var(--radius) 0; color:var(--text2);}
+.content blockquote p{margin:4px 0;}
+.content ul,.content ol{margin:8px 0; padding-left:26px;}
+.content li{margin:3px 0;}
+.content li pre{margin:8px 0;}
+.content hr{border:none; border-top:0.5px solid var(--border2); margin:18px 0;}
+.content img{max-width:100%; border:0.5px solid var(--border); border-radius:var(--radius);}
+.tablewrap{overflow-x:auto; margin:10px 0;}
+.content table{border-collapse:collapse; font-size:12.5px;}
+.content th,.content td{border:0.5px solid var(--border2); padding:6px 10px; text-align:left; vertical-align:top;}
+.content th{background:var(--surface2); font-weight:600;}
+.content tr:nth-child(even) td{background:var(--surface);}
+.missing{background:var(--surface2); border:0.5px solid var(--border2); border-radius:var(--radius); padding:14px 16px; color:var(--text2);}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <nav id="nav">
+    <div class="nav-title">Manual</div>
+    <a data-doc="docs/README.md">Overview (README)</a>
+    <a data-doc="docs/docs/quick-start.md">Quick Start</a>
+    <a data-doc="docs/docs/installation.md">Installation &amp; Building</a>
+    <a data-doc="docs/docs/user-guide.md">User Guide</a>
+    <a data-doc="docs/docs/vscode-integration.md">VS Code Integration</a>
+    <a data-doc="docs/docs/configuration.md">Configuration</a>
+    <a data-doc="docs/docs/architecture.md">Architecture</a>
+    <a data-doc="docs/docs/troubleshooting.md">Troubleshooting &amp; FAQ</a>
+    <div class="nav-foot">These pages ship with the app (wwwroot\docs). The originals live in the repo — edit there, rebuild, and this viewer picks them up.</div>
+  </nav>
+  <div class="main">
+    <div class="topbar">
+      <button id="back" title="Back (Alt+Left)" disabled>&#8592;</button>
+      <button id="fwd" title="Forward (Alt+Right)" disabled>&#8594;</button>
+      <span id="crumb" class="crumb"></span>
+    </div>
+    <div id="scroll"><div id="content" class="content">Loading…</div></div>
+  </div>
+</div>
+
+<script>
+// ---------------------------------------------------------------------------
+// Minimal Markdown renderer — deliberately hand-rolled (this app's UI has no
+// external dependencies) and scoped to the constructs the manual actually
+// uses: ATX headings, paragraphs, **bold**, *italic*, `code`, [links](x),
+// ![images](x), <https://autolinks>, pipe tables (with \| escapes in cells),
+// fenced code blocks (including indented inside list items), blockquotes,
+// nested/multi-line list items, and horizontal rules. Everything is
+// HTML-escaped — raw HTML in the source renders as text.
+// ---------------------------------------------------------------------------
+function esc(t){return String(t).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');}
+
+// Heading ids made the way repository hosts make them, so cross-doc #anchor links
+// written for a repo's web view work here too: lowercase, strip backticks and
+// punctuation, spaces to hyphens.
+function slug(text){
+  return text.toLowerCase().replace(/`/g,'')
+    .replace(/[^a-z0-9\s-]/g,'').trim().replace(/\s+/g,'-');
+}
+
+// Placeholder sentinel for already-rendered fragments (code spans, escapes):
+// NUL can never occur in the source text, so restoring can't collide with
+// literal digits in prose. Built with fromCharCode to keep this file ASCII.
+const NUL=String.fromCharCode(0);
+const NUL_RE=new RegExp(NUL+'(\\d+)'+NUL,'g');
+
+function inline(md){
+  const toks=[];
+  const tok=html=>{toks.push(html); return NUL+(toks.length-1)+NUL;};
+  let s=String(md);
+  // code spans first, so nothing inside them is touched by the passes below
+  s=s.replace(/`([^`]+)`/g,(m,c)=>tok('<code>'+esc(c)+'</code>'));
+  // backslash escapes → literal characters
+  s=s.replace(/\\([\\`*_{}\[\]()#+\-.!|<>])/g,(m,c)=>tok(esc(c)));
+  s=esc(s);
+  s=s.replace(/!\[([^\]]*)\]\(([^)\s]+)\)/g,(m,alt,src)=>'<img alt="'+alt+'" src="'+src+'">');
+  s=s.replace(/\[([^\]]+)\]\(([^)\s]+)\)/g,(m,txt,href)=>'<a href="'+href+'">'+txt+'</a>');
+  s=s.replace(/&lt;(https?:\/\/[^\s&]+)&gt;/g,'<a href="$1">$1</a>');
+  s=s.replace(/\*\*([^*]+)\*\*/g,'<strong>$1</strong>');
+  s=s.replace(/\*([^*]+)\*/g,'<em>$1</em>');
+  return s.replace(NUL_RE,(m,i)=>toks[+i]);
+}
+
+function leading(l){return l.match(/^ */)[0].length;}
+function dedent(l,n){let k=0; while(k<n && k<l.length && l[k]===' ') k++; return l.slice(k);}
+
+// Split a table row into cells, honouring \| escapes (a literal pipe in a cell).
+function splitCells(line){
+  const s=line.trim().replace(/^\|/,'').replace(/\|$/,'');
+  const cells=[]; let cur='';
+  for(let k=0;k<s.length;k++){
+    if(s[k]==='\\' && s[k+1]==='|'){cur+='\\|';k++;}
+    else if(s[k]==='|'){cells.push(cur.trim());cur='';}
+    else cur+=s[k];
+  }
+  cells.push(cur.trim());
+  return cells;
+}
+const isTableSep=l=>/^[\s|:\-]+$/.test(l) && l.includes('-') && l.includes('|');
+
+function blocks(lines){
+  const out=[]; let i=0; const n=lines.length;
+  while(i<n){
+    const line=lines[i];
+    if(!line.trim()){i++;continue;}
+
+    // fenced code block
+    let m=line.match(/^(\s*)```(.*)$/);
+    if(m){
+      const indent=m[1].length, lang=m[2].trim(), buf=[];
+      i++;
+      while(i<n && !/^\s*```\s*$/.test(lines[i])){buf.push(dedent(lines[i],indent));i++;}
+      i++; // swallow the closing fence
+      out.push('<pre><code'+(lang?' class="lang-'+esc(lang)+'"':'')+'>'+esc(buf.join('\n'))+'</code></pre>');
+      continue;
+    }
+
+    // heading
+    m=line.match(/^(#{1,6})\s+(.*)$/);
+    if(m){
+      const lvl=m[1].length, raw=m[2].trim();
+      out.push('<h'+lvl+' id="'+slug(raw)+'">'+inline(raw)+'</h'+lvl+'>');
+      i++; continue;
+    }
+
+    // horizontal rule (never a table separator — those are consumed by tables)
+    if(/^ {0,3}(-{3,}|\*{3,}|_{3,})\s*$/.test(line) && !line.includes('|')){out.push('<hr>');i++;continue;}
+
+    // blockquote
+    if(/^\s*>/.test(line)){
+      const buf=[];
+      while(i<n && /^\s*>/.test(lines[i])){buf.push(lines[i].replace(/^\s*> ?/,''));i++;}
+      out.push('<blockquote>'+blocks(buf)+'</blockquote>');
+      continue;
+    }
+
+    // table: a header row with pipes, then a |---|---| separator
+    if(line.includes('|') && i+1<n && isTableSep(lines[i+1])){
+      const head=splitCells(line);
+      i+=2;
+      const rows=[];
+      while(i<n && lines[i].trim() && lines[i].includes('|')){rows.push(splitCells(lines[i]));i++;}
+      let t='<div class="tablewrap"><table><thead><tr>'+head.map(c=>'<th>'+inline(c)+'</th>').join('')+'</tr></thead><tbody>';
+      rows.forEach(r=>{t+='<tr>'+head.map((c,ci)=>'<td>'+inline(r[ci]||'')+'</td>').join('')+'</tr>';});
+      out.push(t+'</tbody></table></div>');
+      continue;
+    }
+
+    // list (ordered or unordered); an item owns any following lines indented to
+    // its content column — which is how fences and paragraphs nest inside items
+    m=line.match(/^(\s*)([-*]|\d+\.)\s+/);
+    if(m && m[2].length){
+      const indent=m[1].length, ordered=/\d/.test(m[2][0]);
+      const items=[];
+      while(i<n){
+        const im=lines[i].match(/^(\s*)([-*]|\d+\.)\s+(.*)$/);
+        if(!im || im[1].length!==indent || (/\d/.test(im[2][0]))!==ordered) break;
+        const cont=indent+im[2].length+1;
+        const buf=[im[3]];
+        i++;
+        while(i<n){
+          const l=lines[i];
+          if(!l.trim()){
+            let j=i+1; while(j<n && !lines[j].trim()) j++;
+            if(j<n && leading(lines[j])>=cont){buf.push('');i++;continue;}
+            break;
+          }
+          if(leading(l)>=cont){buf.push(l.slice(cont));i++;continue;}
+          break;
+        }
+        items.push(buf);
+      }
+      const tag=ordered?'ol':'ul';
+      out.push('<'+tag+'>'+items.map(b=>{
+        let html=blocks(b);
+        const single=html.match(/^<p>([\s\S]*)<\/p>$/);
+        if(single && !single[1].includes('<p>')) html=single[1];   // tight item
+        return '<li>'+html+'</li>';
+      }).join('')+'</'+tag+'>');
+      continue;
+    }
+
+    // paragraph: consecutive plain lines, soft-wrapped with spaces
+    const buf=[];
+    while(i<n && lines[i].trim()
+          && !/^\s*```/.test(lines[i])
+          && !/^#{1,6}\s/.test(lines[i])
+          && !/^\s*>/.test(lines[i])
+          && !/^(\s*)([-*]|\d+\.)\s+/.test(lines[i])){
+      buf.push(lines[i].trim()); i++;
+    }
+    if(buf.length) out.push('<p>'+inline(buf.join(' '))+'</p>');
+    else i++;
+  }
+  return out.join('\n');
+}
+
+// ---------------------------------------------------------------------------
+// Navigation. Docs are fetched same-origin from wwwroot\docs\ (the build copies
+// README.md + docs\** there), rendered into #content, and their relative links
+// re-wired: .md links load in-viewer, #anchors scroll, http(s) links open in
+// the system browser (via target=_blank → the host's NewWindowRequested).
+// ---------------------------------------------------------------------------
+const contentEl=document.getElementById('content');
+const scrollEl=document.getElementById('scroll');
+const backBtn=document.getElementById('back');
+const fwdBtn=document.getElementById('fwd');
+let currentPath='';
+const backStack=[], fwdStack=[];
+
+function dirOf(p){const k=p.lastIndexOf('/');return k<0?'':p.slice(0,k);}
+function resolve(base,rel){
+  if(rel.startsWith('/')) return rel.slice(1);
+  const parts=(base?base.split('/'):[]).concat(rel.split('/'));
+  const outp=[];
+  for(const part of parts){
+    if(part===''||part==='.') continue;
+    if(part==='..') outp.pop(); else outp.push(part);
+  }
+  return outp.join('/');
+}
+
+async function load(path, anchor, via){
+  let md;
+  try{
+    const res=await fetch(path,{cache:'no-cache'});
+    if(!res.ok) throw new Error(res.status);
+    md=await res.text();
+  }catch(e){
+    contentEl.innerHTML='<div class="missing">Couldn’t load <code>'+esc(path)+'</code>. '+
+      'The file isn’t in the shipped docs folder (wwwroot\\docs next to the exe) — rebuild the app to refresh it.</div>';
+    updateUi(path);
+    return;
+  }
+  if(via!=='back' && via!=='fwd' && currentPath && currentPath!==path){
+    backStack.push(currentPath); fwdStack.length=0;
+  }
+  currentPath=path;
+  contentEl.innerHTML=blocks(md.replace(/\r\n?/g,'\n').split('\n'));
+  wireContent();
+  updateUi(path);
+  if(anchor){
+    const el=document.getElementById(anchor);
+    if(el) el.scrollIntoView();
+    else scrollEl.scrollTop=0;
+  } else scrollEl.scrollTop=0;
+}
+
+function wireContent(){
+  contentEl.querySelectorAll('a[href]').forEach(a=>{
+    const href=a.getAttribute('href');
+    if(/^https?:/i.test(href)){a.target='_blank';a.rel='noreferrer';return;}
+    if(href.startsWith('#')){
+      a.addEventListener('click',ev=>{
+        ev.preventDefault();
+        const el=document.getElementById(href.slice(1));
+        if(el) el.scrollIntoView({behavior:'smooth'});
+      });
+      return;
+    }
+    a.addEventListener('click',ev=>{
+      ev.preventDefault();
+      const parts=href.split('#');
+      load(parts[0]?resolve(dirOf(currentPath),parts[0]):currentPath, parts[1]||null, 'link');
+    });
+  });
+  contentEl.querySelectorAll('img').forEach(im=>{
+    const src=im.getAttribute('src');
+    if(src && !/^(https?:|data:)/i.test(src)) im.setAttribute('src', resolve(dirOf(currentPath),src));
+  });
+}
+
+function updateUi(path){
+  document.querySelectorAll('nav a[data-doc]').forEach(a=>a.classList.toggle('active', a.dataset.doc===path));
+  document.getElementById('crumb').textContent=path;
+  backBtn.disabled=!backStack.length;
+  fwdBtn.disabled=!fwdStack.length;
+}
+
+backBtn.onclick=()=>{if(!backStack.length)return; fwdStack.push(currentPath); load(backStack.pop(),null,'back');};
+fwdBtn.onclick=()=>{if(!fwdStack.length)return; backStack.push(currentPath); load(fwdStack.pop(),null,'fwd');};
+document.addEventListener('keydown',e=>{
+  if(e.altKey && e.key==='ArrowLeft'){e.preventDefault();backBtn.onclick();}
+  else if(e.altKey && e.key==='ArrowRight'){e.preventDefault();fwdBtn.onclick();}
+});
+document.querySelectorAll('nav a[data-doc]').forEach(a=>a.addEventListener('click',()=>load(a.dataset.doc,null,'link')));
+
+load('docs/README.md');
+</script>
+</body>
+</html>

@@ -1,0 +1,18 @@
+<Project>
+
+  <!-- Shared by every project under this folder: the app, Core, Server and Tests.
+       Each project still names its own TargetFramework, because they differ
+       (net10.0 for Core and Server, net10.0-windows for the WPF app and the tests). -->
+  <PropertyGroup>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <!-- LangVersion is left unset on purpose: the compiler then uses the newest C#
+         the target framework supports (C# 14 on net10.0), and moves with it. -->
+
+    <!-- Lets the SDK on Linux or macOS build the net10.0-windows projects too (it
+         fetches the Windows Desktop targeting pack from NuGet). Running the app and
+         the tests still needs Windows; Core and Server run anywhere. -->
+    <EnableWindowsTargeting>true</EnableWindowsTargeting>
+  </PropertyGroup>
+
+</Project>

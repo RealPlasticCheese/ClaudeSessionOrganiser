@@ -1,0 +1,19 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!-- Everything that is not the window: the transcript readers and writer, the
+       store and its migrations, git plumbing (trees, inventory, Azure DevOps),
+       usage, the image cache, the log and the bridge message names. Plain net10.0,
+       so it builds and tests without a desktop. The namespace stays
+       SessionOrganiser: the split is about dependencies, not naming. -->
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <AssemblyName>SessionOrganiser.Core</AssemblyName>
+    <RootNamespace>SessionOrganiser</RootNamespace>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <InternalsVisibleTo Include="SessionOrganiser" />
+    <InternalsVisibleTo Include="SessionOrganiser.Tests" />
+  </ItemGroup>
+
+</Project>
