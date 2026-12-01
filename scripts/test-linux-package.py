@@ -20,7 +20,8 @@ def wait_for_browser(capture: Path, process: subprocess.Popen) -> str:
             if launch_url:
                 return launch_url
         if process.poll() is not None:
-            break
+            output, _ = process.communicate()
+            raise RuntimeError(f"The launcher exited with {process.returncode}: {output}")
         time.sleep(0.1)
     raise RuntimeError("The launcher did not hand off a URL to the browser.")
 
@@ -97,5 +98,18 @@ if __name__ == "__main__":
     with tempfile.TemporaryDirectory(prefix="cso-package-test-") as directory:
         scratch = Path(directory)
         installed = scratch / "installed"
-        subprocess.run(["dpkg-deb", "--extract", str(package), str(installed)], check=True)
-        smoke_test(installed / "usr/bin/session-organiser", scratch)
+        installed.mkdir()
+        if package.name.endswith(".deb"):
+            subprocess.run(["dpkg-deb", "--extract", str(package), str(installed)], check=True)
+            executable = installed / "usr/bin/session-organiser"
+        elif package.name.endswith(".rpm"):
+            payload = subprocess.check_output(["rpm2cpio", str(package)])
+            subprocess.run(["cpio", "--extract", "--make-directories", "--quiet",
+                            "--no-absolute-filenames"], input=payload, cwd=installed, check=True)
+            executable = installed / "usr/bin/session-organiser"
+        elif package.name.endswith(".tar.gz"):
+            subprocess.run(["tar", "-xzf", str(package), "-C", str(installed)], check=True)
+            executable = installed / package.name.removesuffix(".tar.gz") / "session-organiser"
+        else:
+            raise ValueError(f"Unknown package type: {package.name}")
+        smoke_test(executable, scratch)
