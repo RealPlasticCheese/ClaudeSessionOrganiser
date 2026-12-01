@@ -3,23 +3,44 @@ name: Build packages
 on:
   pull_request:
   workflow_dispatch:
-    inputs:
-      version:
-        description: 'Package version (major.minor.patch)'
-        type: string
-        required: true
+
+concurrency:
+  group: ${{ github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && 'publish-packages' || format('build-packages-{0}', github.run_id) }}
+  queue: max
 
 permissions:
   contents: read
 
 env:
-  PACKAGE_VERSION: ${{ inputs.version || '0.0.0' }}
   DOTNET_NOLOGO: '1'
   DOTNET_CLI_TELEMETRY_OPTOUT: '1'
 
 jobs:
+  version:
+    runs-on: ubuntu-24.04
+    outputs:
+      version: ${{ steps.resolve.outputs.version }}
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
+      - name: Pick the next patch version
+        id: resolve
+        shell: bash
+        run: |
+          if [[ "$GITHUB_EVENT_NAME" == pull_request ]]; then
+            version=0.0.0
+          else
+            version=$(git ls-remote --refs --tags "https://github.com/$GITHUB_REPOSITORY.git" | python3 scripts/next-package-version.py)
+          fi
+          printf 'version=%s\n' "$version" >> "$GITHUB_OUTPUT"
+          printf 'Package version: %s\n' "$version" >> "$GITHUB_STEP_SUMMARY"
+
   windows:
+    needs: version
     runs-on: windows-2025
+    env:
+      PACKAGE_VERSION: ${{ needs.version.outputs.version }}
     steps:
       - uses: actions/checkout@v7.0.1
       - name: Give Git inventory tests a local branch
@@ -55,26 +76,37 @@ jobs:
           if-no-files-found: error
 
   linux:
+    needs: version
     runs-on: ubuntu-24.04
+    env:
+      PACKAGE_VERSION: ${{ needs.version.outputs.version }}
     steps:
       - uses: actions/checkout@v7.0.1
       - uses: actions/setup-dotnet@v6.1.0
         with:
           dotnet-version: 10.0.x
-      - name: Build and test the Linux package
+      - name: Install RPM packaging tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y rpm rpm2cpio cpio
+      - name: Build and test the Linux packages
         run: |
           bash scripts/build-linux.sh "$PACKAGE_VERSION"
-          python3 scripts/test-linux-package.py "artifacts/packages/claude-session-organiser_${PACKAGE_VERSION}_amd64.deb"
+          for package in artifacts/packages/*; do
+            python3 scripts/test-linux-package.py "$package"
+          done
       - uses: actions/upload-artifact@v7.0.2
         with:
           name: linux-packages
-          path: artifacts/packages/*.deb
+          path: artifacts/packages/
           if-no-files-found: error
 
   release:
     if: github.event_name == 'workflow_dispatch' && github.ref_name == github.event.repository.default_branch
-    needs: [windows, linux]
+    needs: [version, windows, linux]
     runs-on: ubuntu-24.04
+    env:
+      PACKAGE_VERSION: ${{ needs.version.outputs.version }}
     permissions:
       contents: write
     steps:
@@ -90,4 +122,6 @@ jobs:
           gh release create "v$PACKAGE_VERSION" --target "$GITHUB_SHA" --generate-notes \
             "packages/ClaudeSessionOrganiser-$PACKAGE_VERSION-win-x64.zip" \
             "packages/ClaudeSessionOrganiser-$PACKAGE_VERSION-win-x64-setup.exe" \
-            "packages/claude-session-organiser_${PACKAGE_VERSION}_amd64.deb"
+            "packages/claude-session-organiser_${PACKAGE_VERSION}_amd64.deb" \
+            "packages/claude-session-organiser-$PACKAGE_VERSION-1.x86_64.rpm" \
+            "packages/ClaudeSessionOrganiser-$PACKAGE_VERSION-linux-x64.tar.gz"

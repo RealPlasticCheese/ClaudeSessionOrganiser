@@ -22,16 +22,26 @@ scratch=$(mktemp -d -t cso-linux.XXXXXXXX)
 trap 'rm -rf -- "$scratch"' EXIT
 root="$scratch/package"
 app="$root/usr/lib/claude-session-organiser"
+portable="ClaudeSessionOrganiser-$version-linux-x64"
+published="$scratch/$portable"
 
 cd -- "$repository/CSO"
 dotnet publish ../linux/SessionOrganiser.Linux.csproj \
     --configuration Release --runtime linux-x64 --self-contained true \
-    --artifacts-path "$scratch/build" --output "$app" \
+    --artifacts-path "$scratch/build" --output "$published" \
     -p:DebugType=None -p:DebugSymbols=false "-p:Version=$version"
 
-test -x "$app/session-organiser"
-test -f "$app/wwwroot/index.html"
-test -f "$app/wwwroot/docs/README.md"
+test -x "$published/session-organiser"
+test -f "$published/wwwroot/index.html"
+test -f "$published/wwwroot/docs/README.md"
+
+install -m 0644 "$repository/LICENSE" "$published/LICENSE"
+tar -czf "$scratch/$portable.tar.gz" -C "$scratch" "$portable"
+
+install -d "$app"
+cp -a "$published/." "$app/"
+# Native packages install the license in their documentation directory.
+rm -- "$app/LICENSE"
 
 install -d "$root/DEBIAN" "$root/usr/bin" "$root/usr/share/applications" "$root/usr/share/doc/claude-session-organiser"
 ln -s ../lib/claude-session-organiser/session-organiser "$root/usr/bin/session-organiser"
@@ -53,5 +63,10 @@ EOF
 
 name="claude-session-organiser_${version}_amd64.deb"
 dpkg-deb --root-owner-group --build "$root" "$scratch/$name"
-install -m 0644 "$scratch/$name" "$output/$name"
-printf '%s\n' "$output/$name"
+rpm_top="$scratch/rpm"
+rpmbuild -bb --define "_topdir $rpm_top" --define "package_version $version" \
+    --define "package_root $root" "$repository/packaging/claude-session-organiser.spec"
+
+rpm="claude-session-organiser-$version-1.x86_64.rpm"
+install -m 0644 "$scratch/$name" "$scratch/$portable.tar.gz" "$rpm_top/RPMS/x86_64/$rpm" "$output/"
+printf '%s\n' "$output/$name" "$output/$portable.tar.gz" "$output/$rpm"
