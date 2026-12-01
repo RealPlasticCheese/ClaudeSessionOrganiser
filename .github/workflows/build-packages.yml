@@ -22,6 +22,12 @@ jobs:
     runs-on: windows-2025
     steps:
       - uses: actions/checkout@v7.0.1
+      - name: Give Git inventory tests a local branch
+        shell: pwsh
+        run: |
+          if (-not (git branch --show-current)) {
+            git switch --create package-checkout
+          }
       - uses: actions/setup-dotnet@v6.1.0
         with:
           dotnet-version: 10.0.x
