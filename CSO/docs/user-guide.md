@@ -206,7 +206,8 @@ doesn't move when you're highlighting its notes.
 ![An open card with its parts numbered 1 to 13, as listed below](images/guide-card-anatomy.png)
 
 1. **Card last edited**.
-2. **Title**. Click it to resume the session in VS Code.
+2. **Title**. Click it to resume the session in VS Code. `Ctrl`+click it to make
+   the card `<1/>` without opening the session.
 3. **Rename** (the pencil, or `F2`) and **copy title**. They brighten when you
    hover the card.
 4. **Claude last timestamp**.
@@ -868,7 +869,7 @@ last one wins. Non-Claude items have no file, so their titles live in
 
 | Button | Action |
 |---|---|
-| `</>` (or clicking the title) | Resume this session in VS Code. Hovering the title also shows the session's full id (GUID) in the tooltip. See [VS Code Integration](vscode-integration.md). |
+| `</>` (or clicking the title) | Resume this session in VS Code. `Ctrl`+click either one to skip the card instead: it becomes `<1/>`, as if you had resumed it, but VS Code isn't opened — so a card you aren't picking up yet stops being the oldest badge showing. Hovering the title also shows the session's full id (GUID) in the tooltip. See [VS Code Integration](vscode-integration.md). |
 | **⋯** | The card's menu — see below. |
 | Folder-with-a-branch icon | The branches this session **committed on or created**, and in which tree — see [Branches and worktrees](#branches-and-worktrees). Only on cards whose session did one of those. |
 | Maximise icon | Open the card full-window, with the summary notes rendered as Markdown — see [The maximised card](#the-maximised-card). |
