@@ -678,6 +678,18 @@ function cardEl(s, hidden=false){
   wireCard(el,s,hidden);
   return el;
 }
+// A click on a card's </> badge or its title resumes the session in VS Code.
+// Ctrl+click (⌘+click on a Mac) does the bookkeeping without the resume: the card
+// goes to <1/> but VS Code isn't asked to open it — for skipping past a card you
+// aren't picking up yet, so it stops being the oldest badge showing. Either way
+// the </> MRU shifts, which moves the <n/> badges and the recent-open window in
+// EVERY view, so refresh both the board and the Hidden panel, not just the
+// calling view.
+function resumeFromCard(id, ev){
+  recordVsCodeOpen(id); save();
+  if(!(ev && (ev.ctrlKey || ev.metaKey))) send(MSG.openVsCode,{id});
+  render(); renderHidden();
+}
 // Controls shared by board cards and hidden-panel cards: rename (pencil + the
 // inline edit input), copy title, resume-in-VS-Code (button + clickable title),
 // reveal-.jsonl-in-Explorer.
@@ -753,23 +765,15 @@ function wireSharedCardControls(scope){
     const old=b.classList.contains('active'); b.classList.add('active');
     setTimeout(()=>{ if(!old) b.classList.remove('active'); }, 600);
   }));
-  // resume-in-VS-Code buttons (both collapsed and expanded). A resume shifts the
-  // </> MRU, which moves the <n/> badges and the recent-open window in EVERY view,
-  // so refresh both the board and the Hidden panel, not just the calling view.
+  // resume-in-VS-Code buttons (both collapsed and expanded), and the card title,
+  // which does the same thing (see resumeFromCard)
   scope.querySelectorAll('[data-vscode]').forEach(b=>b.addEventListener('click',ev=>{
     ev.stopPropagation();
-    const id=b.getAttribute('data-vscode');
-    recordVsCodeOpen(id); save();
-    send(MSG.openVsCode,{id});
-    render(); renderHidden();
+    resumeFromCard(b.getAttribute('data-vscode'), ev);
   }));
-  // clicking the card title resumes the session in VS Code (same as the </> button)
   scope.querySelectorAll('[data-vscode-title]').forEach(t=>t.addEventListener('click',ev=>{
     ev.stopPropagation();
-    const id=t.getAttribute('data-vscode-title');
-    recordVsCodeOpen(id); save();
-    send(MSG.openVsCode,{id});
-    render(); renderHidden();
+    resumeFromCard(t.getAttribute('data-vscode-title'), ev);
   }));
   // copy-to-clipboard buttons: title (data-copy-title) plus status/summary
   // note fields (data-copy-text). Both collapsed and expanded.

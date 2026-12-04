@@ -83,6 +83,7 @@ its status note, tags and action buttons.*
 | Action | How |
 |---|---|
 | Resume session in VS Code | Click the card title, or the `</>` button |
+| Skip a card (make it `<1/>` without opening it) | `Ctrl`+click the card title, or the `</>` button |
 | Start new Claude session | `+ New session` (top of Backlog) |
 | Turn an item into a session | `Convert` on the item card — it becomes the session once you send its first prompt |
 | Open/close a card | Click the card body |

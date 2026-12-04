@@ -114,6 +114,11 @@ when its first prompt lands, without its `</>` being clicked.
   [Parking a card out of the highlight](user-guide.md#parking-a-card-out-of-the-highlight)).
   The exception is the parked filter set to show only parked cards: the yellow and
   the blue then go to the oldest and newest badge among those cards.
+- **Skipping a card.** `Ctrl`+click a card's `</>` or its title to move it to
+  `<1/>` without opening the session. It counts as resumed — the badges shift and
+  the Recent filter treats it like any other resume — but VS Code isn't asked to
+  open anything. Use it when the coloured badge is on a card you aren't picking up
+  yet, so the colour moves on to the next oldest.
 
 Note this tracks resumes *initiated from the board*. Sessions you open purely
 inside VS Code aren't in this list (the board has no way to see them), though

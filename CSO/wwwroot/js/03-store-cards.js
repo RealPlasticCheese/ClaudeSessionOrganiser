@@ -248,6 +248,8 @@ function seqMark(s, nonClaude){
   if(seq>0 && seq===staleSeq) return 'stale';
   return seq>0 && seq===recentSeq ? 'recent' : '';
 }
+// The badge and the title both say that Ctrl+click skips the card (resumeFromCard).
+const SKIP_RESUME_TIP = 'Ctrl+click to make it &lt;1/&gt; without opening it';
 // The </> resume button. Tracked sessions show their sequence badge (<n/>) with
 // #1 keeping the active highlight; untracked sessions show the plain code icon.
 // The badge matching staleSeq is tinted (see .seqlabel.stale), and a blue badge
@@ -264,9 +266,9 @@ function vscodeBtnHtml(s, nonClaude){
     : `<svg class="ic" viewBox="0 0 24 24"><polyline points="16 18 22 12 16 6"/><polyline points="8 6 2 12 8 18"/><line x1="14" y1="4" x2="10" y2="20"/></svg>`;
   // In the parked-only view a parked card can take the colour, so it isn't flagged.
   const parked = seq>0 && parkedFilter!==true && isParkedCard(cardOf(s.id));
-  const title = seq
+  const title = (seq
     ? `Resume this session in VS Code (#${seq} most recently opened${stale?' — the least recent of the cards showing':''}${recent?' — the most recent of the cards showing':''}${parked?' — parked, so it never takes the colour':''})`
-    : 'Resume this session in VS Code';
+    : 'Resume this session in VS Code') + `. ${SKIP_RESUME_TIP}`;
   return `<button data-vscode="${s.id}" title="${title}" class="${cls}">${inner}</button>`;
 }
 // One tag chip on a card — the board, the Hidden panel and the maximised view all
@@ -463,7 +465,7 @@ function titleRowHtml(s, editing, nonClaude){
     ? `<textarea class="title-edit" data-title-edit="${esc(s.id)}" rows="1" spellcheck="false" title="Enter to save · Escape to cancel">${esc(s.title)}</textarea>`
     : nonClaude
       ? `<span class="card-title" style="cursor:default" title="Non-Claude item (F2 to rename)">${esc(s.title)}</span>`
-      : `<span class="card-title${mark?' '+mark:''}" data-vscode-title="${esc(s.id)}" title="Resume this session in VS Code (F2 to rename)${note}. Session ID ${esc(s.id)}">${esc(s.title)}</span>`;
+      : `<span class="card-title${mark?' '+mark:''}" data-vscode-title="${esc(s.id)}" title="Resume this session in VS Code (F2 to rename)${note}. ${SKIP_RESUME_TIP}. Session ID ${esc(s.id)}">${esc(s.title)}</span>`;
   return `<div class="card-top">${forkBadgesHtml(s.id)}${checklistBadgeHtml(s.id)}${titleEl}${editing ? '' : editTitleBtn(s.id)+copyTitleBtn(s.title)}</div>`;
 }
 // A session's short id: the first segment of its GUID (8 hex chars — plenty to

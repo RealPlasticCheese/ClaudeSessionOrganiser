@@ -2707,6 +2707,35 @@ test('the maintenance rows say what a card holds, and offer VS Code only while t
   assert.equal(h.ev(`store.vsCodeMru[0]`), 'live');
 });
 
+test('a card title or </> badge resumes the session; ctrl+click only makes it <1/>', () => {
+  fresh({}, [S('a', 'A'), S('b', 'B'), S('c', 'C')], { bridge: true });
+  h.ev(`recordVsCodeOpen('a'); recordVsCodeOpen('b'); recordVsCodeOpen('c');`);   // <3/> a, <2/> b, <1/> c
+  // One card's two resume controls, wired the way every view wires them.
+  const on = {};
+  const control = attr => { const e = stubEl(); e.attributes[attr] = ''; e.addEventListener = (t, fn) => { on[attr] = fn; }; return e; };
+  const badge = control('data-vscode'), title = control('data-vscode-title');
+  const scope = stubEl();
+  scope.querySelectorAll = sel => (sel === '[data-vscode]' ? [badge] : sel === '[data-vscode-title]' ? [title] : []);
+  h.fn('wireSharedCardControls')(scope);
+  const click = (attr, id, mods = {}) => { (attr === 'data-vscode' ? badge : title).attributes[attr] = id; on[attr]({ stopPropagation() {}, ...mods }); };
+  const opened = () => h.posted().filter(m => m.type === 'openVsCode').map(m => m.id);
+
+  click('data-vscode-title', 'a', { ctrlKey: true });
+  assert.deepEqual(h.j(`store.vsCodeMru`), ['a', 'c', 'b']);   // skipped to the front...
+  assert.deepEqual(opened(), []);                              // ...without opening it
+  click('data-vscode', 'b', { metaKey: true });                // ⌘ on a Mac, on the badge
+  assert.deepEqual(h.j(`store.vsCodeMru`), ['b', 'a', 'c']);
+  assert.deepEqual(opened(), []);
+  assert.equal(h.ev(`cardOf('b').vsCodeOpened`), true);        // counts as resumed for the Recent filter
+
+  click('data-vscode', 'c');                                   // a plain click still resumes
+  click('data-vscode-title', 'a');
+  assert.deepEqual(opened(), ['c', 'a']);
+  assert.deepEqual(h.j(`store.vsCodeMru`), ['a', 'c', 'b']);
+  assert.match(h.ev(`vscodeBtnHtml(sessions[0], false)`), /Ctrl\+click to make it &lt;1\/&gt; without opening it/);
+  assert.match(h.ev(`titleRowHtml(sessions[0], false, false)`), /Ctrl\+click to make it &lt;1\/&gt; without opening it/);
+});
+
 test('the first state push names the cards of the sessions it carries', () => {
   fresh({ a: { bucket: 'b1', notes: 'kept' } }, [], { bridge: true });
   h.ev(`chrome.webview.listeners[0]({data:{type:'state', payload:{sessions:${JSON.stringify([S('a', 'Title A'), S('b', 'Title B')])}, store:store, roots:['C:/p/one'], diagnostic:null}}})`);

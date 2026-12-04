@@ -207,7 +207,8 @@ JavaScript suites through Node as well; the second line runs just those (171 tes
   `fs.realpathSync.native`.
 - **A card's title and its `</>` really resume the session in VS Code.** The
   host opens a `vscode://` link, and VS Code comes up. Open a card by clicking
-  its body instead, e.g. `.card[data-card-id='…'] .card-edited`.
+  its body instead, e.g. `.card[data-card-id='…'] .card-edited`. A Ctrl+click on
+  either only moves the card to `<1/>` and opens nothing.
 - **The size `ss --size` sets lasts only while its CDP session is attached.**
   Every command detaches when it's done, so the page springs back to the
   window's size. A multi-step scene that needs one size has to run in one
