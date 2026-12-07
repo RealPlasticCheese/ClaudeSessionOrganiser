@@ -40,24 +40,28 @@ function cancelConvert(id){
 }
 // Match awaiting items against the sessions in `list` that were not on disk when
 // Convert was clicked. Returns true if the store changed (so the caller saves).
-// Conversions are served oldest-first and each claims the earliest new session it
-// can, so two conversions started in order adopt in that same order.
 function adoptPendingSessions(list){
-  let waiting=Object.keys(store.cards).filter(isAwaiting)
+  const {stale, pairs}=planAdoptions(list);
+  // A stale wait — a blank session was opened and never typed into — just ends.
+  stale.forEach(id=>{ const c=store.cards[id]; delete c.pendingSessionSince; delete c.pendingSessionKnown; });
+  pairs.forEach(([id, s])=>adoptSession(id, s));
+  return stale.length>0 || pairs.length>0;
+}
+// What adoptPendingSessions would do with `list`, without doing it: the waits too
+// old to keep (`stale`), and each item that adopts, paired with its session
+// (`pairs`, as [itemId, session]). onSessions asks it too, to let in a scan it would
+// otherwise hold (see holdScan). Conversions are served oldest-first and each claims
+// the earliest new session it can, so two conversions started in order adopt in that
+// same order.
+function planAdoptions(list){
+  const stale=[], pairs=[];
+  const waiting=Object.keys(store.cards).filter(isAwaiting)
     .sort((a,b)=>stamp(store.cards[a].pendingSessionSince)-stamp(store.cards[b].pendingSessionSince));
-  if(!waiting.length) return false;
-  let changed=false;
-  // Drop stale waits first — a blank session was opened and never typed into.
   const now=Date.now();
-  waiting=waiting.filter(id=>{
-    if(now-stamp(store.cards[id].pendingSessionSince) <= CONVERT_TTL_MS) return true;
-    const c=store.cards[id];
-    delete c.pendingSessionSince; delete c.pendingSessionKnown;
-    changed=true; return false;
-  });
   const claimed=new Set();
   waiting.forEach(id=>{
     const c=store.cards[id];
+    if(now-stamp(c.pendingSessionSince) > CONVERT_TTL_MS){ stale.push(id); return; }
     const baseline=new Set(c.pendingSessionKnown||[]);
     const since=stamp(c.pendingSessionSince);
     // A candidate is on disk now, was not in the baseline, has not been claimed by
@@ -71,10 +75,9 @@ function adoptPendingSessions(list){
       .sort((a,b)=>stamp(a.modifiedUtc)-stamp(b.modifiedUtc));
     if(!cand.length) return;                    // still waiting — try again next scan
     claimed.add(cand[0].id);
-    adoptSession(id, cand[0]);
-    changed=true;
+    pairs.push([id, cand[0]]);
   });
-  return changed;
+  return {stale, pairs};
 }
 // Move everything the item card carried onto the session that replaces it, then
 // delete the item. `s` is the live session object from the current scan, so the
@@ -97,7 +100,12 @@ function adoptSession(itemId, s){
   // It was just opened in VS Code, so it belongs at the head of the </> history.
   recordVsCodeOpen(s.id);
   if(openId===itemId) openId=s.id;
-  if(maxId===itemId) maxId=s.id;
+  if(maxId===itemId){
+    maxId=s.id;
+    // The maximised card redraws as the session, with its notes scrolled where they are now.
+    const notes=document.getElementById('mx-notes')||document.getElementById('mx-notes-view');
+    if(notes) mxNotesScroll=notes.scrollTop;
+  }
   if(titleEditId===itemId) titleEditId=null;
   if(newItemPins.ids.delete(itemId)) newItemPins.ids.add(s.id);   // a new item still held on screen stays held as its session
   scrollToCardId=s.id;   // the replacement may sort to a different spot in the column
@@ -348,9 +356,10 @@ function updateTypeFilterUI(){
 // ---- the Project filter ----
 // One folder per Claude Code project, so "project" is which watched folder a
 // session was found under. Shown only with two or more folders; a non-Claude item
-// belongs to no folder and always passes.
+// belongs to no folder and always passes, and so does an orphan (the Hidden panel's
+// Gone views), whose folder went with its file.
 function projectCounts(){ const m=new Map(); for(const s of sessions){ if(cardOf(s.id).deleted) continue; m.set(s.root, (m.get(s.root)||0)+1); } return m; }
-function inProjectFilter(s){ return !projectFilter || isNonClaude(s.id) || s.root===projectFilter; }
+function inProjectFilter(s){ return !projectFilter || isNonClaude(s.id) || !!s.orphan || s.root===projectFilter; }
 function setProjectFilter(r){ projectFilter = (r && sessionRoots.includes(r)) ? r : ''; renderAll(); }
 function renderProjectFilter(){
   const wrap=document.getElementById('projectctl'), seg=document.getElementById('projectfilter');

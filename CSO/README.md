@@ -90,6 +90,10 @@ the viewer works offline).
 - **Hide** any session; view and **restore** hidden ones via the "Hidden" button —
   a hidden card keeps every board card's behaviour (notes, tags, editing), plus
   Restore/Delete.
+- **Cards whose session has gone** — pruned by Claude Code, or in a folder you
+  don't watch — stay if you'd written on them, and the Hidden panel shows them in
+  two more views, **Gone from disk** and **Gone, hidden**. Read them in full, then **Keep as item** to
+  put one back in its column as a non-Claude item, or **Remove** it.
 - **Folder bar** at the top naming the sessions folders being watched — click it to
   add another project's folder, add every project at once, or remove one. The
   **Clear filters** / **Reapply filters** button sits beside it.

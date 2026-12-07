@@ -122,7 +122,7 @@ screenshots never use it, and plain `--demo` is unchanged by it.
 | `eval "<js>"` | Evaluate in the board page and print the result as JSON. |
 | `wait "<js>" [ms]` | Poll until truthy (default 15 s); exits 1 on timeout. |
 | `ss [file.png] [--size WxH] [--el "<sel>"] [--pad N] [--scale N]` | Screenshot the board and print the path (default `shots\<timestamp>.png`). `--size` lays the page out at W×H, one image pixel per CSS pixel, for this capture only. `--el` crops to one element plus `--pad` px (default 8); `--scale 2` renders that crop at twice the pixels. |
-| `click "<selector>"` | Real mouse press and release at the element's centre, scrolled into view. |
+| `click "<selector>" [--ctrl] [--middle]` | Real mouse press and release at the element's centre, scrolled into view. `--ctrl` holds Ctrl; `--middle` presses the mouse wheel instead of the left button. |
 | `type "<text>"` | Insert text at the focus. |
 | `key <Key>` | Enter, Escape, Tab, Backspace, Delete, Home, End, the arrows, F2, F3, F4, letters, digits; `Ctrl+` / `Shift+` / `Alt+` prefixes. |
 | `drop "<selector>" <file>...` | Drag files in from outside onto the element; reports any window the drop opened. |
@@ -207,8 +207,10 @@ JavaScript suites through Node as well; the second line runs just those (171 tes
   `fs.realpathSync.native`.
 - **A card's title and its `</>` really resume the session in VS Code.** The
   host opens a `vscode://` link, and VS Code comes up. Open a card by clicking
-  its body instead, e.g. `.card[data-card-id='…'] .card-edited`. A Ctrl+click on
-  either only moves the card to `<1/>` and opens nothing.
+  its body instead, e.g. `.card[data-card-id='…'] .card-edited`. A Ctrl+click or
+  middle-click on either (`click … --ctrl` / `--middle`) only moves the card to
+  `<1/>` and opens nothing. The same two on `.card-edited [data-touch]` make the
+  card's last-edited stamp now instead of opening it.
 - **The size `ss --size` sets lasts only while its CDP session is attached.**
   Every command detaches when it's done, so the page springs back to the
   window's size. A multi-step scene that needs one size has to run in one

@@ -5,7 +5,48 @@
 // the app serves the copy under bin/.
 
 // ---- hidden view ----
+// The panel draws one of three views (hiddenView), picked from the switch in its
+// heading:
+//   'hidden'     — hidden cards whose session is on disk, and hidden non-Claude items:
+//                  the panel as it always was;
+//   'gone'       — orphans (see orphanItems) that aren't hidden. The board is drawn
+//                  from the disk scan, so these are on no column: this is the only
+//                  place they are on screen;
+//   'gonehidden' — orphans that are hidden.
+// A card is in one view at most, and a card flagged deleted is in none (Maintenance
+// lists those), so the three counts add up to what the panel can show.
+const HIDDEN_VIEWS=['hidden','gone','gonehidden'];
+const HIDDEN_VIEW_LABELS={hidden:'Hidden', gone:'Gone from disk', gonehidden:'Gone, hidden'};
+const HIDDEN_VIEW_TIPS={
+  hidden:'Hidden cards whose session is still on disk, and hidden non-Claude items',
+  gone:'Cards whose session file is in no watched folder, and which aren’t hidden — they’re on no column, so this is the only place they show',
+  gonehidden:'Hidden cards whose session file is in no watched folder',
+};
 function hiddenSessions(){ return allItems().filter(s=>{ const c=cardOf(s.id); return c.hidden && !c.deleted; }); }
+function goneSessions(hidden){ return orphanItems().filter(s=>{ const c=cardOf(s.id); return !c.deleted && c.hidden===hidden; }); }
+function viewSessions(v){ return v==='gone' ? goneSessions(false) : v==='gonehidden' ? goneSessions(true) : hiddenSessions(); }
+// Hidden cards are on screen only while the panel is open on the Hidden view — the
+// rule the tag and day counts, the oldest-badge highlight and the board report follow.
+function hiddenCardsShown(){ return showHidden && hiddenView==='hidden'; }
+// The orphans the panel is drawing, filters aside, for the counts that take in what
+// is on screen. Empty unless it is open on one of the Gone views.
+function goneCardsShown(){ return showHidden && hiddenView!=='hidden' ? viewSessions(hiddenView) : []; }
+// Switch the panel's view. The board renders too: which hidden cards are on screen
+// moves the oldest-badge highlight and the tag and day counts (see toggleHiddenView).
+function setHiddenView(v){
+  if(!HIDDEN_VIEWS.includes(v) || v===hiddenView) return;
+  hiddenView=v;
+  const panel=document.getElementById('hiddenPanel'); if(panel) panel.scrollTop=0;   // a new list starts at its top
+  renderTagbar(); renderHidden(); render(); renderDayFilter(false);
+}
+// Open the panel on a view — Maintenance's Review button. (The eye button always
+// opens it on Hidden: toggleHiddenView.)
+function openHiddenView(v){
+  hiddenView=HIDDEN_VIEWS.includes(v) ? v : 'hidden';
+  showHidden=true;
+  const panel=document.getElementById('hiddenPanel'); if(panel) panel.scrollTop=0;
+  renderTagbar(); renderHidden(); render(); renderDayFilter(false);
+}
 // Hidden cards obey the same tag filter, day filter, recent-open window, type
 // filter, code filter and search query as the board, so a filtered view stays
 // consistent whether a card is on the board or tucked away in the Hidden panel.
@@ -29,41 +70,63 @@ function renderHidden(force){
   updateKept();
   hiddenShown={filters:keptFilters, ids:new Set()};
   computeStaleMarkers();
-  const all=hiddenSessions();
+  // Every view's list, and how many of each the filters let through: the switch in
+  // the heading counts all three, the toolbar button the hidden ones.
+  const lists={}, shown={};
+  HIDDEN_VIEWS.forEach(v=>{ lists[v]=viewSessions(v); shown[v]=filterHiddenList(lists[v]); });
   // The filtered count is worked out whether or not the panel is open, because
   // the button label carries it: "12 (124)" = 12 of the 124 hidden cards match
   // the current filters. With nothing filtered out it stays the plain "(124)".
-  const filtered=filterHiddenList(all);
+  const hAll=lists.hidden.length, hShown=shown.hidden.length;
   const hc=document.getElementById('hcount');
-  hc.textContent = filtered.length===all.length ? '('+all.length+')' : filtered.length+' ('+all.length+')';
-  hc.title = filtered.length===all.length
-    ? all.length+' hidden session'+(all.length===1?'':'s')
-    : filtered.length+' of '+all.length+' hidden sessions match the current filters';
+  hc.textContent = hShown===hAll ? '('+hAll+')' : hShown+' ('+hAll+')';
+  hc.title = hShown===hAll
+    ? hAll+' hidden session'+(hAll===1?'':'s')
+    : hShown+' of '+hAll+' hidden sessions match the current filters';
   const panel=document.getElementById('hiddenPanel');
   if(!showHidden){ panel.style.display='none'; return; }
   panel.style.display='block';
+  const all=lists[hiddenView], filtered=shown[hiddenView];
+  const goneView = hiddenView!=='hidden';
   // Ordering here is the panel's own choice: either follow the board sort, or —
   // when the user picks it — order by when each card was hidden (newest first).
   // For cards hidden before HiddenUtc existed, fall back to the last-edited stamp
-  // so they still slot into a sensible spot instead of sinking to the bottom.
-  const hiddenKey=c=>{ const t=c.hiddenUtc||c.lastEditedUtc; return t ? Date.parse(t) : 0; };
+  // so they still slot into a sensible spot instead of sinking to the bottom. The
+  // Gone view's cards were never hidden, so there it orders by last edited instead.
+  const hiddenKey = hiddenView==='gone'
+    ? c=>stamp(c.lastEditedUtc)
+    : c=>{ const t=c.hiddenUtc||c.lastEditedUtc; return t ? Date.parse(t) : 0; };
   const hs=hiddenOrderRecent
     ? filtered.slice().sort((a,b)=>hiddenKey(cardOf(b.id))-hiddenKey(cardOf(a.id)))
     : sortCards(filtered);
-  const countLabel = hs.length===all.length ? `${all.length} hidden` : `${hs.length} of ${all.length} hidden`;
+  const recentLbl = hiddenView==='gone' ? 'Last edited' : 'Recently hidden';
   const orderCtl = all.length===0 ? '' :
-    `<select id="hiddenorder" title="How the hidden list is ordered (this panel only)" style="font-size:12px;">
+    `<select id="hiddenorder" title="How this list is ordered (this panel only)" style="font-size:12px;">
        <option value="board"${hiddenOrderRecent?'':' selected'}>Board sort</option>
-       <option value="recent"${hiddenOrderRecent?' selected':''}>Recently hidden</option>
+       <option value="recent"${hiddenOrderRecent?' selected':''}>${recentLbl}</option>
      </select>`;
+  // The view switch: each button carries its count, as "n of total" while the
+  // filters leave some of its cards out.
+  const viewCtl = `<span class="segctl" role="group" aria-label="Which cards the panel shows">${HIDDEN_VIEWS.map(v=>{
+      const a=lists[v].length, f=shown[v].length;
+      const n = f===a ? `${a}` : `${f} of ${a}`;
+      return `<button class="segbtn${hiddenView===v?' active':''}" data-hview="${v}" title="${esc(HIDDEN_VIEW_TIPS[v])}">${HIDDEN_VIEW_LABELS[v]} <span class="muted">${n}</span></button>`;
+    }).join('')}</span>`;
   const closeBtn = `<button id="hiddenclose" title="Close hidden sessions" class="iconbtn-card"><svg class="ic" viewBox="0 0 24 24"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg></button>`;
-  let h=`<div class="row hidhead"><strong style="font-size:13px;">Hidden sessions</strong><span class="hint">${countLabel}</span><span style="margin-left:auto; display:flex; align-items:center; gap:8px;">${orderCtl}${closeBtn}</span></div>`;
-  if(all.length===0){ h+=`<div class="muted" style="font-size:12px;">Nothing hidden. Use a card's crossed-out-eye button to tuck it away here.</div>`; }
-  else if(hs.length===0){ h+=`<div class="muted" style="font-size:12px;">No hidden sessions match the current filter.</div>`; }
+  let h=`<div class="row hidhead"><strong style="font-size:13px;">Hidden sessions</strong>${viewCtl}<span style="margin-left:auto; display:flex; align-items:center; gap:8px;">${orderCtl}${closeBtn}</span></div>`;
+  if(goneView && all.length) h+=`<div class="hint" style="margin:0 0 6px;">Their session files are in no watched folder, so there is nothing to resume or report on — each card shows what it still holds. <strong>Keep as item</strong> (the box with the up arrow) puts a card back in its column as a non-Claude item; <strong>Remove</strong> (the bin) takes it out of organiser.json, with a snapshot first. A session in a project folder you don’t watch comes back by itself with <em>Add all projects</em> (folders label).</div>`;
+  const empty = {
+    hidden: 'Nothing hidden. Use a card\'s crossed-out-eye button to tuck it away here.',
+    gone: 'Nothing here — every card that isn’t hidden has its session on disk, or is a non-Claude item.',
+    gonehidden: 'No hidden cards whose session has gone from disk.',
+  };
+  if(all.length===0){ h+=`<div class="muted" style="font-size:12px;">${empty[hiddenView]}</div>`; }
+  else if(hs.length===0){ h+=`<div class="muted" style="font-size:12px;">${goneView ? 'No cards in this view match the current filter.' : 'No hidden sessions match the current filter.'}</div>`; }
   else {
     // The cards go in below — built by cardEl, so a card in this panel IS a board
     // card: same fields, same tags, same open-to-edit, same ⋯ menu. Only the three
-    // differences cardEl's `hidden` flag makes set it apart.
+    // differences cardEl's `hidden` flag makes set it apart (and, on an orphan, what
+    // its missing transcript takes away — see cardEl).
     h+='<div class="row" id="hiddencards" style="gap:8px; align-items:stretch;"></div>';
   }
   // Emptying the panel collapses its scroll range and the browser clamps
@@ -80,12 +143,22 @@ function renderHidden(force){
   if(orderSel) orderSel.onchange=()=>{ hiddenOrderRecent=orderSel.value==='recent'; renderHidden(); };
   const closeSel=document.getElementById('hiddenclose');
   if(closeSel) closeSel.onclick=()=>toggleHiddenView();
+  panel.querySelectorAll('[data-hview]').forEach(b=>b.onclick=()=>setHiddenView(b.getAttribute('data-hview')));
 }
-// renderTagbar too: the chip counts take hidden cards in only while this panel is open.
-// Opening the panel puts hidden cards on screen, so they join the contest for the
-// oldest-badge highlight — which can move it off a board card (and closing it moves
-// it back). Hence the board render alongside the panel's own.
-function toggleHiddenView(){ showHidden=!showHidden; renderTagbar(); renderHidden(); render(); renderDayFilter(false); }
+// renderTagbar too: the chip counts take the panel's cards in only while it is open.
+// Opening the panel on the Hidden view puts hidden cards on screen, so they join the
+// contest for the oldest-badge highlight — which can move it off a board card (and
+// closing it moves it back). Hence the board render alongside the panel's own.
+// The eye button always opens the panel on the Hidden view, whichever view it was
+// closed on: the Gone views have their own ways in (openHiddenView).
+function toggleHiddenView(){
+  showHidden=!showHidden;
+  if(showHidden && hiddenView!=='hidden'){
+    hiddenView='hidden';
+    const panel=document.getElementById('hiddenPanel'); if(panel) panel.scrollTop=0;   // a new list starts at its top
+  }
+  renderTagbar(); renderHidden(); render(); renderDayFilter(false);
+}
 
 // ---- find in files ----
 // The host does the file I/O; the UI decides scope and renders results. Scope =

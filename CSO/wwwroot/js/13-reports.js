@@ -105,11 +105,12 @@ function reportItems(){
   const visible=allItems().filter(s=>{
     const c=cardOf(s.id);
     if(c.deleted) return false;
-    // Hidden cards join the board report while the Hidden panel is open — the
-    // panel is part of "what the screen is showing", the same rule the tag-chip
-    // and day-filter counts follow. A bucket report never takes them: the column
-    // it reports on doesn't draw hidden cards, panel or no panel.
-    if(c.hidden && !(showHidden && !reportBucketId)) return false;
+    // Hidden cards join the board report while the Hidden panel is open on its
+    // Hidden view — the panel is part of "what the screen is showing", the same rule
+    // the tag-chip and day-filter counts follow. A bucket report never takes them: the
+    // column it reports on doesn't draw hidden cards, panel or no panel. (The Gone
+    // views' cards never join: there's no transcript to report on.)
+    if(c.hidden && !(hiddenCardsShown() && !reportBucketId)) return false;
     // Scoped to one bucket: same filters, just this column's cards.
     if(reportBucketId && c.bucket!==reportBucketId) return false;
     // Mid-peek bucket report: the peek suspends the view filters on the board, so
@@ -148,7 +149,7 @@ function reportMarkdown(list, {fullNotes=false, heading=null}={}){
     out.push(`## ${g.name}`, '');
     g.items.forEach(s=>{
       const c=cardOf(s.id), nonClaude=!!c.nonClaude;
-      out.push(nonClaude ? `### ${s.title}` : `### [${s.title}](vscode://anthropic.claude-code/open?session=${s.id})`);
+      out.push(nonClaude || s.orphan ? `### ${s.title}` : `### [${s.title}](vscode://anthropic.claude-code/open?session=${s.id})`);   // an orphan has nothing to open
       const meta=[];
       if(!nonClaude && s.firstActivityUtc) meta.push('Session created: '+formatCreated(s.firstActivityUtc));
       if(!nonClaude && s.latestActivityUtc) meta.push('Claude last timestamp: '+fullTimestamp(s.latestActivityUtc));
@@ -182,7 +183,7 @@ function reportMarkdown(list, {fullNotes=false, heading=null}={}){
 function exportName(prefix){ const d=new Date(), p=n=>String(n).padStart(2,'0'); return `${prefix}-${d.getFullYear()}${p(d.getMonth()+1)}${p(d.getDate())}-${p(d.getHours())}${p(d.getMinutes())}.md`; }
 function exportReport(){ send(MSG.saveTextFile, {suggestedName: exportName('CSO-report'), text: reportMarkdown(reportItems())}); }
 function exportCard(id){
-  const s=allItems().find(x=>x.id===id); if(!s) return;
+  const s=findItem(id); if(!s) return;   // an orphan's card exports too, from the maximised view
   send(MSG.saveTextFile, {suggestedName: exportName('CSO-card'), text: reportMarkdown([s], {fullNotes:true, heading:s.title})});
 }
 // Built entirely from state — expanded sections and anything already read are
@@ -242,7 +243,7 @@ function renderReport(){
       : 'no filters active — every card on the board';
   // Hidden cards ride along only in the board report, and only while the panel is
   // open (see reportItems) — the head says so, so the count doesn't look wrong.
-  const hiddenIn = (!reportOnlyId && !reportBucketId && showHidden)
+  const hiddenIn = (!reportOnlyId && !reportBucketId && hiddenCardsShown())
     ? list.filter(s=>cardOf(s.id).hidden).length : 0;
   const hiddenLbl = hiddenIn ? ` (${hiddenIn} hidden — the Hidden panel is open)` : '';
   const metaLbl = reportOnlyId
@@ -735,7 +736,7 @@ function branchReportItems(){
     // "Hidden only" picks the population outright; the collapsed-bucket rule has
     // nothing to say about a card that isn't in a column in the first place.
     if(only) return c.hidden && passesBoardFilters(s,c,q);
-    if(c.hidden){ if(!showHidden) return false; }   // in the panel, and only while it's open
+    if(c.hidden){ if(!hiddenCardsShown()) return false; }   // in the panel, and only while it's open on the Hidden view
     else if(collapsed.has(c.bucket)) return false;  // its column isn't drawing cards
     return passesBoardFilters(s,c,q);
   });

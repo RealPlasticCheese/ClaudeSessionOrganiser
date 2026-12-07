@@ -36,7 +36,8 @@ file (`organiser.json`, see [Configuration](configuration.md)).
 Because your state is keyed by session GUID and stored separately:
 
 - deleting or renaming sessions in VS Code never corrupts the board — the card
-  just disappears;
+  just disappears (one you'd written on is kept, in the Hidden panel's
+  [Gone from disk](#cards-whose-session-has-gone) view);
 - nothing you do here changes what Claude reads (one deliberate exception:
   renaming a session, see [Cards](#renaming-a-session)).
 
@@ -167,8 +168,14 @@ is wide enough again.
 A card in its collapsed (default) state shows:
 
 - **Card last edited** — when *you* last touched it (moved columns or edited a
-  text field). Absent until you first touch the card. Shown as
+  text field). It reads `never` until you first do. Shown as
   `Mo 21/08 14:05` — dates throughout the app carry a two-letter weekday code.
+  `Ctrl`+click or middle-click the stamp (it underlines while `Ctrl` is held), or
+  press `T` with the card selected, to make it now without changing anything
+  else — so a card you've left alone for a while, or never edited, comes back
+  under the `15m` [filter](#the-day--recency-filter). `Ctrl+Z` (or the toast's
+  **Undo**) puts the old stamp back. A plain click on it opens the card, like the
+  rest of its body.
 - **Title** — the session's title, exactly as VS Code shows it. Preference
   order: your custom rename → Claude's AI-generated title → legacy summary →
   the first user message → the session GUID.
@@ -205,9 +212,10 @@ doesn't move when you're highlighting its notes.
 
 ![An open card with its parts numbered 1 to 13, as listed below](images/guide-card-anatomy.png)
 
-1. **Card last edited**.
-2. **Title**. Click it to resume the session in VS Code. `Ctrl`+click it to make
-   the card `<1/>` without opening the session.
+1. **Card last edited** (`never` on a card not edited yet). `Ctrl`+click or
+   middle-click it, or press `T` with the card selected, to make it now.
+2. **Title**. Click it to resume the session in VS Code. `Ctrl`+click or
+   middle-click it to make the card `<1/>` without opening the session.
 3. **Rename** (the pencil, or `F2`) and **copy title**. They brighten when you
    hover the card.
 4. **Claude last timestamp**.
@@ -869,7 +877,7 @@ last one wins. Non-Claude items have no file, so their titles live in
 
 | Button | Action |
 |---|---|
-| `</>` (or clicking the title) | Resume this session in VS Code. `Ctrl`+click either one to skip the card instead: it becomes `<1/>`, as if you had resumed it, but VS Code isn't opened — so a card you aren't picking up yet stops being the oldest badge showing. Hovering the title also shows the session's full id (GUID) in the tooltip. See [VS Code Integration](vscode-integration.md). |
+| `</>` (or clicking the title) | Resume this session in VS Code. `Ctrl`+click or middle-click (press the mouse wheel) either one to skip the card instead: it becomes `<1/>`, as if you had resumed it, but VS Code isn't opened — so a card you aren't picking up yet stops being the oldest badge showing. Hovering the title also shows the session's full id (GUID) in the tooltip. See [VS Code Integration](vscode-integration.md). |
 | **⋯** | The card's menu — see below. |
 | Folder-with-a-branch icon | The branches this session **committed on or created**, and in which tree — see [Branches and worktrees](#branches-and-worktrees). Only on cards whose session did one of those. |
 | Maximise icon | Open the card full-window, with the summary notes rendered as Markdown — see [The maximised card](#the-maximised-card). |
@@ -1166,6 +1174,10 @@ Things worth knowing:
 - A card only ever adopts a session that appeared **after** you pressed
   Convert and that carries no card of its own, so a conversion can't hijack
   an existing session or overwrite anyone's notes.
+- Convert from an **open or maximised card** and you can stay on it: it turns
+  into the session in front of you, even though an open card otherwise holds
+  the board's refreshes. If you're typing in one of its fields at that moment,
+  it waits until you click out of the field.
 - Convert two items and the conversions are honoured **in the order you
   started them**.
 - A wait that goes unanswered for **12 hours** expires — the card quietly
@@ -1555,8 +1567,8 @@ its own **Ctrl+Z** undoes it.
 
 Click a card (or press an arrow key) to select it, then: **↑/↓** move within
 the column, **Ctrl+←/→** jump between columns, **Enter** opens or closes the
-card, **H** hides it, **M** maximises it, **R** reports on it, **/** focuses the
-search box. Keys are ignored while you are typing or a dialog is open.
+card, **H** hides it, **M** maximises it, **R** reports on it, **T** makes its
+**Card last edited** now (see [Cards](#cards)), **/** focuses the search box. Keys are ignored while you are typing or a dialog is open.
 
 ## Search and Find in files
 
@@ -2185,7 +2197,11 @@ kept — and each row shows what that is, the same way. A session that lives in 
 project folder you don't watch is not gone: **Add all projects** (from the folders
 label) brings its card straight back. What stays listed has been pruned from disk,
 so there is nothing to open in VS Code. **Remove** takes one out, **Remove all** the
-lot. Non-Claude items never have a file, so they are never orphans.
+lot. **Review in panel** closes Maintenance and opens the Hidden panel on these
+cards as full cards — notes and all — with **Keep as item** on each (see
+[Cards whose session has gone](#cards-whose-session-has-gone)); it opens on the
+ones that aren't hidden if there are any, else on the hidden ones. Non-Claude items
+never have a file, so they are never orphans.
 
 A card keeps the last title the board saw for its session (`title` in
 `organiser.json`), so a card that outlives its transcript is still named in these
@@ -2209,15 +2225,15 @@ once with Ctrl+Z, and later from the snapshot in `Backups\`.
   **Restore** and **Delete** icons, and it can't be dragged (the panel is a
   wrapping row, not a column to drop into). Hidden cards respect the active
   search/tag/day/Recent filters. The panel can order by the board sort or by
-  **recently hidden**. Its header — the title and count, that order dropdown and
-  the **×** that closes the panel — stays pinned to the top of the panel while
-  the cards scroll beneath it, so the controls are in reach however far down the
-  list you are. Hidden cards never leak onto the main board.
+  **recently hidden**. Its header — the title, the view switch (below), that order
+  dropdown and the **×** that closes the panel — stays pinned to the top of the
+  panel while the cards scroll beneath it, so the controls are in reach however far
+  down the list you are. Hidden cards never leak onto the main board.
   The eye button's count follows those same filters: **(N)** is the plain total
   while everything hidden matches, and it becomes **M (N)** — e.g. `12 (124)` —
   when the filters exclude some, so you can see how much of the hidden pile is in
   scope without opening the panel. Hover it for the same thing in words. The
-  panel's own header repeats it as *"12 of 124 hidden"*.
+  panel's **Hidden** button repeats it as *"Hidden 12 of 124"*.
 - **Delete** (the bin icon, on a hidden card only, with confirmation) flags the card as
   deleted in `organiser.json`. **Nothing is removed from disk** — the `.jsonl`
   stays put; the card just stops appearing in any view. To bring one back, open
@@ -2227,6 +2243,51 @@ once with Ctrl+Z, and later from the snapshot in `Backups\`.
 
 A hidden session that's still active keeps accumulating activity silently; a
 deleted one is simply ignored forever.
+
+### Cards whose session has gone
+
+Claude Code prunes old transcripts, and a session can live in a project folder the
+board doesn't watch. Either way its file is in no watched folder, and since the
+board is drawn from the files it finds, the card has no column to sit in. A card
+that held nothing is simply dropped. One you'd written on — a status note, notes,
+tags — is kept, and the Hidden panel is where you see it.
+
+The switch in the panel's header picks one of three views, each with its count:
+
+| View | What it shows |
+|---|---|
+| **Hidden** | Hidden cards whose session is still on disk, and hidden non-Claude items — the panel as it always was. |
+| **Gone from disk** | Cards whose session has gone and which aren't hidden. They show nowhere else on the board. |
+| **Gone, hidden** | Cards whose session has gone and which you'd hidden. |
+
+A card is in one view at most, and a card [flagged deleted](#store-maintenance) is
+in none. The board's search, tag and other filters narrow every view, and a
+button then reads *"Gone from disk 1 of 2"*. The eye button always opens the panel
+on **Hidden**; Maintenance's **Review in panel** opens it on a Gone view. In the Gone from disk view the order dropdown
+offers **Last edited** in place of *Recently hidden*, since those cards were never
+hidden.
+
+A card in the Gone views is the full card — status note, tags, notes, the
+[maximised view](#the-maximised-card) to read everything, editing and renaming —
+less what needs the transcript: the line under the title reads **Session gone from
+disk**, the `</>` is greyed, the title doesn't resume anything, and the ⋯ menu only
+copies the session id. Report and Pull last exchange aren't offered. In place of
+Restore and Delete it has:
+
+- **Keep as item** (the box with the up arrow; spelled out in the maximised card)
+  puts the card back on the board, in the column it was in, as a
+  [non-Claude item](#non-claude-items) — title, status note, tags and notes
+  included, and no longer hidden. It keeps the session's id, so a note that names
+  the session still finds it. If the transcript ever comes back (you watch its
+  folder again), the card turns back into the session's card. Undoable, like
+  hiding.
+- **Hide** (on a card in Gone from disk only) moves it to Gone, hidden.
+- **Remove** (the bin) takes the card out of `organiser.json`. Like Maintenance's
+  Remove, it asks first, has a snapshot written, and shows an **Undo** toast.
+
+While the panel shows a Gone view, the tag chips and day buttons count its cards
+instead of the hidden ones. The [report](#the-report) and the oldest-badge
+highlight only take in hidden cards while the panel shows the **Hidden** view.
 
 ## Refresh and the file watcher
 
@@ -2397,5 +2458,8 @@ on).
 | `Ctrl+click` | a session id in any note | Search the board for it (see [Session ids](#session-ids)) |
 | `Ctrl` + hover | a session id in any note | Give the card it names a thick yellow border (see [Session ids](#session-ids)) |
 | `Ctrl+click` / `Shift+click` | day-filter buttons | Multi-select / range-select windows |
+| `Ctrl+click` / middle-click | a card's title or `</>` | Skip the card: make it `<1/>` without opening the session |
+| `Ctrl+click` / middle-click | **Card last edited** | Make it now, so the card shows under `15m` again |
+| `T` | selected card | The same: make its **Card last edited** now |
 | Right-click | a tag chip on a card | Park / unpark the card out of the coloured `<n/>` badge (see [Parking a card out of the highlight](#parking-a-card-out-of-the-highlight)) |
 | `Ctrl`+drag / double-click | column resize handle | Resize all columns / reset width |

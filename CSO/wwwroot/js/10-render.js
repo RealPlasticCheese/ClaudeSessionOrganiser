@@ -553,7 +553,7 @@ function updateKept(){
   keptFilters=JSON.stringify(snapshotFilters());
   keptIds=new Set();
   const q=(document.getElementById('search').value||'').toLowerCase();
-  const filteredOut=id=>{ const s=allItems().find(x=>x.id===id); return !!s && !passesBoardFilters(s,cardOf(id),q); };
+  const filteredOut=id=>{ const s=findItem(id); return !!s && !passesBoardFilters(s,cardOf(id),q); };
   // New items: the filters changed since they were made, or the card was hidden or
   // deleted (or converted away), and the hold is over for good.
   if(newItemPins.filters!==keptFilters) newItemPins.ids.clear();
@@ -596,8 +596,9 @@ function cancelTitleEdit(){ if(titleEditId===null) return; titleEditId=null; ren
 function commitTitleEdit(id, value){
   titleEditId=null;
   const v=(value||'').replace(/[\r\n]+/g,' ').trim();
-  // Non-Claude items have no .jsonl — their title is persisted in the store.
-  if(isNonClaude(id)){
+  // Non-Claude items have no .jsonl — their title is persisted in the store. Nor has
+  // an orphan any more, so its title (the one it was last seen with) is renamed there too.
+  if(isNonClaude(id) || isOrphan(id)){
     const c=ensureCard(id);
     if(v && v!==c.title){ c.title=v; touch(id); invalidateHay(id); save(); }
     renderAll(true); return;
@@ -618,17 +619,24 @@ function commitTitleEdit(id, value){
 // Everything else — both note fields, the tags, opening the card to edit it — is
 // the board card's behaviour, because tucking a card away is no reason for it to
 // stop working.
+//
+// An orphan (s.orphan — a card whose session file has gone, drawn by the panel's
+// Gone views) is drawn the same way, less what needs the transcript: a "gone from
+// disk" line where the Claude timestamp goes, a greyed resume button, a title that
+// doesn't resume, and in the hide button's slot Keep as item, Hide (while it isn't
+// hidden) and Remove.
 function cardEl(s, hidden=false){
   const c=cardOf(s.id);
   const nonClaude=!!c.nonClaude;
+  const orphan=!!s.orphan;
   const awaiting=nonClaude && !!c.pendingSessionSince;   // item mid-conversion into a session
-  const el=document.createElement('div'); el.className='card'+(nonClaude?' nonclaude':'')+(awaiting?' awaiting':'')+(hidden?' hiddencard':'')+(!hidden&&s.id===selectedId?' selected':'')+(keptIds.has(s.id)?' kept':'')+(isSidHover(s.id)?' sid-hover':''); el.draggable=!hidden; el.dataset.cardId=s.id;
+  const el=document.createElement('div'); el.className='card'+(nonClaude?' nonclaude':'')+(orphan?' orphan':'')+(awaiting?' awaiting':'')+(hidden?' hiddencard':'')+(!hidden&&s.id===selectedId?' selected':'')+(keptIds.has(s.id)?' kept':'')+(isSidHover(s.id)?' sid-hover':''); el.draggable=!hidden; el.dataset.cardId=s.id;
   (hidden ? hiddenShown : boardShown).ids.add(s.id);   // on screen, so an edit to it can keep it (updateKept)
   el.tabIndex=0; el.setAttribute('role','article'); el.setAttribute('aria-label', s.title||s.id);
   const open = isOpen(s.id);
   let h='';
-  if(c.lastEditedUtc) h+=`<div class="card-edited">Card last edited: ${esc(formatEdited(c.lastEditedUtc))}</div>`;
-  if(hidden && c.hiddenUtc) h+=`<div class="card-edited">Hidden: ${esc(formatEdited(c.hiddenUtc))}</div>`;
+  h+=`<div class="card-edited">${editedStampHtml(s.id, c)}</div>`;
+  if(hidden && c.hidden && c.hiddenUtc) h+=`<div class="card-edited">Hidden: ${esc(formatEdited(c.hiddenUtc))}</div>`;
   // The same card is drawn twice while it's maximised — here on the board, and in
   // the overlay on top of it — but only one of the two can hold the title editor.
   // Two live editors means two focus handlers: the one wired last (the overlay's)
@@ -640,6 +648,7 @@ function cardEl(s, hidden=false){
   if(nonClaude)                h+= awaiting
     ? `<div class="card-awaiting" title="A blank Claude session was opened in VS Code. This card becomes that session as soon as its first prompt writes it to disk — it has to be started under the sessions folder this board watches.">Waiting for the new session…</div>`
     : `<div class="card-activity">NON-Claude item</div>`;
+  else if(orphan)              h+=goneRowHtml();
   else if(s.latestActivityUtc) h+=actRowHtml(s);
   if(!nonClaude && s.usage) h+=`<div class="card-tokens" title="${esc(usageTooltip(s.usage))}">${esc(usageLine(s.usage))}</div>`;
   // An open card's fields are read-only until you click one (see fieldHtml) —
@@ -670,24 +679,36 @@ function cardEl(s, hidden=false){
   const wtBtn = worktreeBtnHtml(s);
   // Same action row either way; an open card wraps it in .editor for the divider
   // rule that separates the actions from the fields above them.
-  // Hide — or, for a card already hidden, the pair that undoes it.
-  const stateBtns = hidden ? restoreBtnHtml(s.id)+deleteBtnHtml(s.id) : hideBtnHtml(s.id);
+  // Hide — or, for a card already hidden, the pair that undoes it. An orphan has no
+  // column to be restored to, so it gets Keep as item and Remove instead (see orphanStateBtns).
+  const stateBtns = orphan ? orphanStateBtns(s.id, c)
+                  : hidden ? restoreBtnHtml(s.id)+deleteBtnHtml(s.id) : hideBtnHtml(s.id);
   const actions=`<div class="card-actions">${vscodeBtn}${menuBtn}${convertBtn}${wtBtn}${maxBtn}${stateBtns}</div>`;
   h += open ? `<div class="editor">${actions}</div>` : actions;
   el.innerHTML=h;
   wireCard(el,s,hidden);
   return el;
 }
+// The second gesture a card control can take: Ctrl+click (⌘+click on a Mac), or a
+// middle-click — a press of the mouse wheel — which does the same with no key held.
+function isModClick(ev){ return !!ev && (ev.ctrlKey || ev.metaKey || ev.button===1); }
+// The browser fires no click for the middle button, only auxclick, so a control
+// that takes a middle-click listens for that. Its press is quietened too: left
+// alone, a middle press starts the wheel's autoscroll.
+function onMiddleClick(el, fn){
+  el.addEventListener('mousedown', ev=>{ if(ev.button===1) ev.preventDefault(); });
+  el.addEventListener('auxclick', ev=>{ if(ev.button!==1) return; ev.preventDefault(); ev.stopPropagation(); fn(ev); });
+}
 // A click on a card's </> badge or its title resumes the session in VS Code.
-// Ctrl+click (⌘+click on a Mac) does the bookkeeping without the resume: the card
-// goes to <1/> but VS Code isn't asked to open it — for skipping past a card you
-// aren't picking up yet, so it stops being the oldest badge showing. Either way
-// the </> MRU shifts, which moves the <n/> badges and the recent-open window in
-// EVERY view, so refresh both the board and the Hidden panel, not just the
-// calling view.
+// Ctrl+click or middle-click (isModClick) does the bookkeeping without the resume:
+// the card goes to <1/> but VS Code isn't asked to open it — for skipping past a
+// card you aren't picking up yet, so it stops being the oldest badge showing.
+// Either way the </> MRU shifts, which moves the <n/> badges and the recent-open
+// window in EVERY view, so refresh both the board and the Hidden panel, not just
+// the calling view.
 function resumeFromCard(id, ev){
   recordVsCodeOpen(id); save();
-  if(!(ev && (ev.ctrlKey || ev.metaKey))) send(MSG.openVsCode,{id});
+  if(!isModClick(ev)) send(MSG.openVsCode,{id});
   render(); renderHidden();
 }
 // Controls shared by board cards and hidden-panel cards: rename (pencil + the
@@ -766,15 +787,18 @@ function wireSharedCardControls(scope){
     setTimeout(()=>{ if(!old) b.classList.remove('active'); }, 600);
   }));
   // resume-in-VS-Code buttons (both collapsed and expanded), and the card title,
-  // which does the same thing (see resumeFromCard)
-  scope.querySelectorAll('[data-vscode]').forEach(b=>b.addEventListener('click',ev=>{
-    ev.stopPropagation();
-    resumeFromCard(b.getAttribute('data-vscode'), ev);
+  // which does the same thing (see resumeFromCard) — a middle-click skips the card
+  ['data-vscode','data-vscode-title'].forEach(attr=>scope.querySelectorAll(`[${attr}]`).forEach(b=>{
+    const go=ev=>{ ev.stopPropagation(); resumeFromCard(b.getAttribute(attr), ev); };
+    b.addEventListener('click', go);
+    onMiddleClick(b, go);
   }));
-  scope.querySelectorAll('[data-vscode-title]').forEach(t=>t.addEventListener('click',ev=>{
-    ev.stopPropagation();
-    resumeFromCard(t.getAttribute('data-vscode-title'), ev);
-  }));
+  // "Card last edited": Ctrl+click or middle-click makes it now (touchCard). A plain
+  // click goes on to the card, which opens or closes it like the rest of its body.
+  scope.querySelectorAll('[data-touch]').forEach(t=>{
+    t.addEventListener('click', ev=>{ if(!isModClick(ev)) return; ev.stopPropagation(); touchCard(t.getAttribute('data-touch')); });
+    onMiddleClick(t, ()=>touchCard(t.getAttribute('data-touch')));
+  });
   // copy-to-clipboard buttons: title (data-copy-title) plus status/summary
   // note fields (data-copy-text). Both collapsed and expanded.
   scope.querySelectorAll('[data-copy-title],[data-copy-text]').forEach(b=>b.addEventListener('click',async ev=>{
@@ -819,6 +843,8 @@ function wireCard(el,s,hidden=false){
     ev.stopPropagation();
     confirmDeleteCard(b.getAttribute('data-delete'));
   }));
+  // an orphan's own pair: back on the board as an item, or out of the store
+  wireOrphanBtns(el);
   // maximise — hands the card to the full-window view
   el.querySelectorAll('[data-maximise]').forEach(b=>b.addEventListener('click',ev=>{ev.stopPropagation();openCardMax(b.getAttribute('data-maximise'));}));
   // item -> session conversion, and backing out of one already in flight

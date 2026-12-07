@@ -51,7 +51,10 @@ if(bridge){
       imagesRoot = m.payload.imagesRoot||'';
       imagesBase = m.payload.imagesBase||'';
       normaliseStore();
-      if(rememberTitles(sessions)) save();   // the first sight of a session names its card (see rememberTitles)
+      // A kept item whose session is back is that session's card again (reclaimSessionCards),
+      // and the first sight of a session names its card (rememberTitles).
+      const reclaimed=reclaimSessionCards(sessions);
+      if(rememberTitles(sessions) || reclaimed) save();
       renderRoots(m.payload.roots || (m.payload.root ? [m.payload.root] : []));
       document.getElementById('auto').checked = !!store.autoRefresh;
       updateZoomLabel();

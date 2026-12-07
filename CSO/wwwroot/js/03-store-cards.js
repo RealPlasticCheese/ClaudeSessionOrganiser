@@ -208,7 +208,7 @@ function computeStaleMarkers(){
   allItems().forEach(s=>{
     const c=cardOf(s.id);
     if(c.deleted) return;
-    if(c.hidden){ if(!showHidden) return; }        // in the panel, and only while it's open
+    if(c.hidden){ if(!hiddenCardsShown()) return; }   // in the panel, and only while it's open on the Hidden view
     else if(collapsed.has(c.bucket)) return;       // its column isn't drawing cards
     if(!passesBoardFilters(s,c,q) && !keptIds.has(s.id)) return;   // a card an edit took out, or a new item, is still drawn
     // MRU positions are unique, so exactly one card holds the largest, and exactly
@@ -243,13 +243,22 @@ function computeStaleMarkers(){
 // (the .seqlabel.stale span beats the .active button). The card's title takes the
 // same colour (see titleRowHtml), so this is the one place both read it from.
 function seqMark(s, nonClaude){
-  if(nonClaude) return '';
+  if(nonClaude || s.orphan) return '';   // neither draws a badge (an orphan's </> is greyed)
   const seq = vsCodeSeq(s.id);
   if(seq>0 && seq===staleSeq) return 'stale';
   return seq>0 && seq===recentSeq ? 'recent' : '';
 }
-// The badge and the title both say that Ctrl+click skips the card (resumeFromCard).
-const SKIP_RESUME_TIP = 'Ctrl+click to make it &lt;1/&gt; without opening it';
+// The badge and the title both say that Ctrl+click or a middle-click skips the card
+// (resumeFromCard).
+const SKIP_RESUME_TIP = 'Ctrl+click or middle-click to make it &lt;1/&gt; without opening it';
+// "Card last edited: …", on the card and in the maximised view — "never" on a card
+// not edited yet, so every card has one. Ctrl+click or a middle-click on it, or T
+// with the card selected, makes the stamp now (touchCard, wired via data-touch).
+const TOUCH_TIP = 'Ctrl+click or middle-click (or T with the card selected) to make it now, without changing anything else — so a card left alone for a while shows under 15m again';
+function editedStampHtml(id, c){
+  const when = c.lastEditedUtc ? esc(formatEdited(c.lastEditedUtc)) : 'never';
+  return `<span data-touch="${esc(id)}" title="${TOUCH_TIP}">Card last edited: ${when}</span>`;
+}
 // The </> resume button. Tracked sessions show their sequence badge (<n/>) with
 // #1 keeping the active highlight; untracked sessions show the plain code icon.
 // The badge matching staleSeq is tinted (see .seqlabel.stale), and a blue badge
@@ -257,6 +266,7 @@ const SKIP_RESUME_TIP = 'Ctrl+click to make it &lt;1/&gt; without opening it';
 // same way, since it has no .active styling of its own to say so.
 function vscodeBtnHtml(s, nonClaude){
   if(nonClaude) return '';
+  if(s.orphan) return `<button class="iconbtn-card" disabled title="The session file is in no watched folder any more, so there is nothing to resume">${menuIc('vscode')}</button>`;
   const seq = vsCodeSeq(s.id);
   const mark = seqMark(s, nonClaude);
   const stale = mark==='stale', recent = mark==='recent' && seq!==1;
@@ -385,6 +395,30 @@ function restoreBtnHtml(id){
 function deleteBtnHtml(id){
   return `<button data-delete="${esc(id)}" title="Flag as deleted in the organiser (nothing is removed from disk)" class="iconbtn-card danger"><svg class="ic" viewBox="0 0 24 24"><path d="M3 6h18"/><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6"/><path d="M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/><line x1="10" y1="11" x2="10" y2="17"/><line x1="14" y1="11" x2="14" y2="17"/></svg></button>`;
 }
+// ---- an orphan's card (the Hidden panel's Gone views, see orphanItems) ----
+// Where the Claude timestamp goes on a session card: the transcript has gone.
+function goneRowHtml(){
+  return `<div class="card-activity gone" title="The session file is in no watched folder any more — Claude Code prunes old transcripts, or its project folder isn't watched. The card keeps what you wrote on it">Session gone from disk</div>`;
+}
+// The buttons in the hide button's slot. There's no column to restore an orphan to,
+// so Restore and the deleted flag give way to Keep as item (keepAsItem) and Remove
+// (out of organiser.json — it asks first, and writes a snapshot); Hide stays while
+// the card isn't hidden. Remove wears the trash can, which the flag would otherwise.
+// On a card, Keep as item is the Restore button's icon (both put a card back on the
+// board) — six buttons in words and icons don't fit a card's width; the maximised
+// card has the room, so it says it (`labelled`).
+function orphanStateBtns(id, c, labelled=false){
+  const keepTip='Keep as item — put this card back on the board, in its column, as a non-Claude item; its tags, status and notes come with it';
+  const keep = labelled
+    ? `<button data-keep-item="${esc(id)}" title="${keepTip}">Keep as item</button>`
+    : `<button data-keep-item="${esc(id)}" title="${keepTip}" aria-label="Keep as item" class="iconbtn-card"><svg class="ic" viewBox="0 0 24 24"><rect x="2" y="3" width="20" height="5" rx="1"/><path d="M4 8v11a2 2 0 0 0 2 2h2"/><path d="M20 8v11a2 2 0 0 1-2 2h-2"/><path d="m9 15 3-3 3 3"/><path d="M12 12v9"/></svg></button>`;
+  const remove=`<button data-remove-orphan="${esc(id)}" title="Remove this card from organiser.json — it asks first, writes a snapshot to the Backups folder, and Undo brings it back" class="iconbtn-card danger">${menuIc('trash')}</button>`;
+  return keep + (c.hidden ? '' : hideBtnHtml(id)) + remove;
+}
+function wireOrphanBtns(scope){
+  scope.querySelectorAll('[data-keep-item]').forEach(b=>b.addEventListener('click',ev=>{ ev.stopPropagation(); keepAsItem(b.getAttribute('data-keep-item')); }));
+  scope.querySelectorAll('[data-remove-orphan]').forEach(b=>b.addEventListener('click',ev=>{ ev.stopPropagation(); purgeCards([b.getAttribute('data-remove-orphan')], 'orphaned card'); }));
+}
 
 // ---- the card's ⋯ menu ----
 // The action row was filling up, so the three "where does this session live on
@@ -465,6 +499,8 @@ function titleRowHtml(s, editing, nonClaude){
     ? `<textarea class="title-edit" data-title-edit="${esc(s.id)}" rows="1" spellcheck="false" title="Enter to save · Escape to cancel">${esc(s.title)}</textarea>`
     : nonClaude
       ? `<span class="card-title" style="cursor:default" title="Non-Claude item (F2 to rename)">${esc(s.title)}</span>`
+    : s.orphan
+      ? `<span class="card-title" style="cursor:default" title="The last title the board saw for this session, whose file has gone from disk. Session ID ${esc(s.id)}">${esc(s.title)}</span>`
       : `<span class="card-title${mark?' '+mark:''}" data-vscode-title="${esc(s.id)}" title="Resume this session in VS Code (F2 to rename)${note}. ${SKIP_RESUME_TIP}. Session ID ${esc(s.id)}">${esc(s.title)}</span>`;
   return `<div class="card-top">${forkBadgesHtml(s.id)}${checklistBadgeHtml(s.id)}${titleEl}${editing ? '' : editTitleBtn(s.id)+copyTitleBtn(s.title)}</div>`;
 }
@@ -478,8 +514,8 @@ function shortSessionId(id){ return String(id==null?'':id).split('-')[0]; }
 // from scratch each time it opens, so the title copied is the one on the card.
 // An untitled session falls back to its id alone rather than a dangling dash.
 function sidAndTitle(id){
-  const s=sessions.find(x=>x.id===id);
-  const title=((s&&s.title)||'').trim();
+  const s=sessions.find(x=>x.id===id), c=store.cards[id];
+  const title=((s&&s.title)||(c&&c.title)||'').trim();   // an orphan's is the one its card remembers
   return title ? `${shortSessionId(id)} - ${title}` : shortSessionId(id);
 }
 // `withReport` is off for the maximised card, which carries Report as a labelled
@@ -510,11 +546,18 @@ function openCardMenu(id, anchor, withReport){
   closeCardMenu();
   cardMenuKind='menu';
   const nonClaude=isNonClaude(id);
+  // An orphan (see orphanItems) has lost its transcript, so the report, the disk
+  // actions and forking go too — what's left is copying the id it went by.
+  const orphan=isOrphan(id);
+  const copyIdItems=()=>
+    `<button class="cardmenu-item" data-copy-text="${esc(shortSessionId(id))}" title="Copy the short session id (${esc(shortSessionId(id))}) — the first GUID segment, the same id a git branch for this card carries">${menuIc('copy')}Copy ID (${esc(shortSessionId(id))})</button>`
+    + `<button class="cardmenu-item" data-copy-text="${esc(sidAndTitle(id))}" title="Copy the short session id and the session's title — ${esc(sidAndTitle(id))}">${menuIc('copy')}Copy ID and Title</button>`;
   let h='';
-  if(withReport) h+=`<button class="cardmenu-item" data-report-one="${esc(id)}">${menuIc('report')}Report on this session</button>`;
+  if(withReport && !orphan) h+=`<button class="cardmenu-item" data-report-one="${esc(id)}">${menuIc('report')}Report on this session</button>`;
+  if(orphan) h+=copyIdItems();
   // A non-Claude item has no .jsonl and no scratchpad, so the disk actions are
   // simply not there for it — same as on the card itself.
-  if(!nonClaude){
+  else if(!nonClaude){
     if(withReport) h+='<div class="cardmenu-sep"></div>';
     h+=`<button class="cardmenu-item" data-open="${esc(id)}">${menuIc('folder')}Reveal .jsonl in Explorer</button>`;
     h+=`<button class="cardmenu-item" data-scratchpad="${esc(id)}">${menuIc('scratch')}Open the scratchpad folder</button>`;
