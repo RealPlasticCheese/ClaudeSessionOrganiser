@@ -11,7 +11,8 @@ Creates a worktree under artifacts and replaces its CSO directory. Files
 omitted from the archive are removed. The current checkout is untouched.
 
 .PARAMETER ArchivePath
-Path to the full CSO source archive.
+Path to the full CSO source archive. At the prompt, you can paste the path
+with or without surrounding quotes.
 
 .PARAMETER BranchName
 Name of a new local and remote branch.
@@ -40,6 +41,11 @@ param(
 
 $ErrorActionPreference = 'Stop'
 $PSNativeCommandUseErrorActionPreference = $true
+
+# PowerShell keeps the surrounding quotes in strings entered at the prompt.
+if ($ArchivePath -match '^(?<quote>["''])(?<path>.+)\k<quote>$') {
+    $ArchivePath = $Matches.path
+}
 
 $archive = Get-Item -LiteralPath $ArchivePath -Force
 if ($archive -isnot [System.IO.FileInfo] -or $archive.Extension -notin '.zip', '.7z') {
