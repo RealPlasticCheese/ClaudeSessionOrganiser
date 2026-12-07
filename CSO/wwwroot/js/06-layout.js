@@ -357,6 +357,9 @@ window.addEventListener('resize', ()=>{
     if(stale) render();
   }, 150);
 });
-function paused(){ return !store.autoRefresh || dragging || draggingTag!==null || editorFocused || openId!==null || maxId!==null || reportOpen || branchReportOpen || cardMenuId!==null || forkDlgId!==null || askOpen || usageJsonOpen() || maintOpen() || foldersOpen() || recentSizesOpen(); }
+function paused(){ return pausedBesidesCard() || openId!==null || maxId!==null; }
+// Everything that holds a refresh except a card being open or maximised, which lets
+// one kind of scan through (see holdScan).
+function pausedBesidesCard(){ return !store.autoRefresh || dragging || draggingTag!==null || editorFocused || reportOpen || branchReportOpen || cardMenuId!==null || forkDlgId!==null || askOpen || usageJsonOpen() || maintOpen() || foldersOpen() || recentSizesOpen(); }
 // A card shows its editor view when individually opened, or when "expand all" is on.
 function isOpen(id){ return openId===id; }

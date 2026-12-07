@@ -12,7 +12,8 @@
 // default, growing with its content, up to the line count set by dragging the
 // divider under it) and the summary notes take everything left over.
 // Auto-refresh pauses while it's up (see paused()), so the card can't be rebuilt
-// from under the caret.
+// from under the caret — except for the scan that turns the item on show into its
+// new session (see holdScan).
 function openCardMax(id, fromReport=false){
   maxId=id;
   // From the report, the card layers over it (see .cardmax-overlay.over-report)
@@ -52,14 +53,17 @@ function renderCardMax(){
   if(!ov) return;
   endBlock();                        // its field is about to be rebuilt
   if(maxId===null){ ov.style.display='none'; ov.innerHTML=''; return; }
-  const s=allItems().find(x=>x.id===maxId);
+  // findItem, not allItems: the view opens from the panel's Gone views too, on a card
+  // whose session has gone (an orphan — see orphanItems).
+  const s=findItem(maxId);
   const c=s ? cardOf(s.id) : null;
-  // The card can go away underneath the overlay — flagged deleted, or dropped by a
-  // scan — and then there's nothing left to show. Hidden is not one of those: the
+  // The card can go away underneath the overlay — flagged deleted, removed, or dropped
+  // by a scan — and then there's nothing left to show. Hidden is not one of those: the
   // view opens from the Hidden panel too, and it's the only place a hidden card's
   // summary notes can be read.
   if(!s || !c || c.deleted){ closeCardMax(); return; }
   const nonClaude=!!c.nonClaude;
+  const orphan=!!s.orphan;
   const awaiting=isAwaiting(s.id);
   // The card's stacked header lines read better as one meta line at this size.
   const meta=[];
@@ -67,9 +71,10 @@ function renderCardMax(){
   // started. A non-Claude item has no transcript, so it has no created stamp.
   if(!nonClaude && s.firstActivityUtc)
     meta.push(`<span title="First recorded turn in the session log — ${esc(fullTimestamp(s.firstActivityUtc))}">Session created: ${esc(formatCreated(s.firstActivityUtc))}</span>`);
-  if(c.lastEditedUtc) meta.push('Card last edited: '+esc(formatEdited(c.lastEditedUtc)));
+  meta.push(editedStampHtml(s.id, c));
   if(c.hidden) meta.push(c.hiddenUtc ? 'Hidden: '+esc(formatEdited(c.hiddenUtc)) : 'Hidden');
   if(nonClaude) meta.push(awaiting ? 'Waiting for the new session…' : 'NON-Claude item');
+  else if(orphan) meta.push(`<span title="The session file is in no watched folder any more. The card keeps what you wrote on it">Session gone from disk</span>`);
   else if(s.latestActivityUtc) meta.push('Claude last timestamp: '+esc(formatActivity(s.latestActivityUtc)));
   if(!nonClaude && s.usage) meta.push(`<span title="${esc(usageTooltip(s.usage))}">${esc(usageLine(s.usage))}</span>`);
   let h=`<div class="cardmax${maxWordWrap()?'':' nowrap'}">`;
@@ -103,20 +108,22 @@ function renderCardMax(){
   // as a labelled button instead.
   const menuBtn = cardMenuBtnHtml(s.id, false);
   const vscodeBtn = vscodeBtnHtml(s, nonClaude);
-  // Report on just this session: the board's report window, scoped to one card.
-  const reportBtn = `<button data-report-card="${s.id}" title="Report on this session alone — its status note, tags and the tail of the conversation, in the report window">Report</button>`;
+  // Report on just this session: the board's report window, scoped to one card. An
+  // orphan has no conversation left to report on.
+  const reportBtn = orphan ? '' : `<button data-report-card="${s.id}" title="Report on this session alone — its status note, tags and the tail of the conversation, in the report window">Report</button>`;
   const exportBtn = `<button id="mx-export" title="Export this card as a Markdown file — title, meta, tags, status note and the full summary notes">Export…</button>`;
   const convertBtn = !nonClaude ? '' : awaiting
     ? `<button data-cancel-convert="${s.id}" title="Stop waiting for a new session — the card stays an item.">Cancel</button>`
     : `<button data-convert="${s.id}" title="Open a new Claude session in VS Code and turn this item into it.">Convert</button>`;
   // There's no point offering to hide what's already hidden, so a hidden card gets
-  // the Hidden panel's own pair in that slot.
-  const stateBtns = c.hidden
+  // the Hidden panel's own pair in that slot — and an orphan the Gone views' buttons.
+  const stateBtns = orphan ? orphanStateBtns(s.id, c, true)
+    : c.hidden
     ? restoreBtnHtml(s.id)+deleteBtnHtml(s.id)
     : hideBtnHtml(s.id);
   // Pull the last exchange straight out of the transcript. Items have no
-  // transcript, so they don't get the button.
-  const pullBtn = nonClaude ? '' : `<button data-pull="${s.id}" title="Read the last exchange in this session — what you asked and everything Claude said in reply, raw Markdown straight from the .jsonl with the ## and ** still in it — and add it to the top of the summary notes">Pull last exchange</button>`;
+  // transcript, and an orphan has lost its, so they don't get the button.
+  const pullBtn = nonClaude || orphan ? '' : `<button data-pull="${s.id}" title="Read the last exchange in this session — what you asked and everything Claude said in reply, raw Markdown straight from the .jsonl with the ## and ** still in it — and add it to the top of the summary notes">Pull last exchange</button>`;
   // Items keep notes too, so this one is offered on every card.
   const checklistBtn = `<button id="mx-checklist" title="Add a ${CHECKLIST_ITEMS.length}-item checklist to the summary notes — at the caret while you're editing them, otherwise at the top. Tick its boxes in the rendered notes. For one box at a time, press F4 on an empty line while editing.">Add checklist</button>`;
   h+=`<div class="cardmax-foot"><div class="mx-msg" id="mx-msg"></div><div class="card-actions">${vscodeBtn}${menuBtn}${worktreeBtnHtml(s)}${convertBtn}${reportBtn}${exportBtn}${pullBtn}${checklistBtn}${stateBtns}<button id="mx-closebtn" title="Back to the board (Esc)">Close</button><span class="mx-hint">Press F3 to add a timestamp when editing text</span><span class="mx-hint">Ctrl+F3 stamps the start of the field and replaces an existing stamp at the start of the field</span><span class="mx-hint">F4 adds a checklist box on an empty line of the summary notes</span><span class="mx-hint">Alt+drag selects a block of text to type, paste or delete on every line at once</span></div></div>`;
@@ -137,6 +144,7 @@ function wireCardMax(ov,s){
   ov.querySelectorAll('[data-convert]').forEach(b=>b.onclick=()=>convertItem(b.getAttribute('data-convert')));
   ov.querySelectorAll('[data-report-card]').forEach(b=>b.onclick=()=>openReport(b.getAttribute('data-report-card')));
   ov.querySelectorAll('[data-cancel-convert]').forEach(b=>b.onclick=()=>cancelConvert(b.getAttribute('data-cancel-convert')));
+  wireOrphanBtns(ov);   // Keep as item / Remove, on an orphan's card
   // Tag controls run off the same shared state as the board card's, so the picker
   // opens in both places at once; the overlay is wired last, so it keeps focus.
   ov.querySelectorAll('[data-addtag]').forEach(b=>b.onclick=()=>{tagPickerOpen=s.id;renderCards();});
@@ -174,7 +182,8 @@ function wireCardMax(ov,s){
   const notes=ov.querySelector('#mx-notes');
   if(notes){
     notes.addEventListener('focus',()=>editorFocused=true);
-    notes.addEventListener('blur',()=>{editorFocused=false;paintChecklistBadges(s.id);flushRenders();flushSave();});
+    // flushPending: a scan held while you typed may be the one that makes this item its session.
+    notes.addEventListener('blur',()=>{editorFocused=false;paintChecklistBadges(s.id);flushPending();flushRenders();flushSave();});
     notes.addEventListener('keydown',ev=>{
       const kind=fmtKey(ev);
       if(kind){ ev.preventDefault(); formatEditor(notes, kind); }
@@ -363,7 +372,7 @@ function mxStatusHtml(c){
 function setDescMode(edit, caret){
   const ov=document.getElementById('cardMaxOverlay');
   const box=ov && ov.querySelector('.cardmax-status');
-  const s=maxId===null ? null : allItems().find(x=>x.id===maxId);
+  const s=maxId===null ? null : findItem(maxId);
   if(!box || !s) return;
   mxDescEdit=edit;
   swapField(box, F_DESC, cardOf(s.id), edit, 'mx-desc', ()=>wireMxStatus(ov,s));

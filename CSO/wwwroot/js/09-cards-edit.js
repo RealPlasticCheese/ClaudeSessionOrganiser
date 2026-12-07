@@ -107,7 +107,8 @@ function moveSelection(dx,dy){
   if(cols[ci]) selectCard(cols[ci].querySelector('.card').dataset.cardId);
 }
 function dialogOpen(){ const f=document.getElementById('findModal'); return askOpen || forkDlgId!==null || usageJsonOpen() || maintOpen() || foldersOpen() || recentSizesOpen() || (f && f.style.display==='flex'); }
-document.addEventListener('keydown', e=>{
+// The board's keys for the selected card. Named, so the tests can press them.
+function cardKeydown(e){
   if(dialogOpen() || maxId!==null || reportOpen || branchReportOpen || editingTextField()) return;
   if(e.target && e.target.closest && e.target.closest('input,textarea,select')) return;
   if(e.ctrlKey || e.metaKey || e.altKey){
@@ -124,7 +125,9 @@ document.addEventListener('keydown', e=>{
   else if(e.key==='h'||e.key==='H'){ e.preventDefault(); hideCard(selectedId); }
   else if(e.key==='m'||e.key==='M'){ e.preventDefault(); openCardMax(selectedId); }
   else if(e.key==='r'||e.key==='R'){ e.preventDefault(); openReport(selectedId); }
-});
+  else if(e.key==='t'||e.key==='T'){ e.preventDefault(); touchCard(selectedId); selectCard(selectedId); }
+}
+document.addEventListener('keydown', cardKeydown);
 
 // ---- card mutations ----
 // Stamp the card's "last edited" time. Called on any text-field edit or a
@@ -132,6 +135,17 @@ document.addEventListener('keydown', e=>{
 // also makes the card the one you're working on, which the board keeps in view
 // while an edit takes it out of the filters (see updateKept).
 function touch(id){ ensureCard(id).lastEditedUtc=new Date().toISOString(); workId=id; }
+// The same stamp with nothing else changed: Ctrl+click or middle-click a card's
+// "Card last edited" (see wireSharedCardControls), or T with the card selected —
+// a card never edited too, whose stamp reads "never" until then. A card left alone
+// for a while comes back under the 15m filter and to the top of the Edited sort.
+// Undoable, because the old stamp is gone otherwise (or there was none, and the
+// undo takes away the store entry the touch made).
+function touchCard(id){
+  const before=snapCard(id);
+  pushUndo('Card last edited set to now', ()=>restoreCardSnap(id,before));
+  touch(id); save(); renderCards(); renderDayFilter();
+}
 function moveCard(id,bucket){
   const c=ensureCard(id); if(c.bucket===bucket) return;
   const before=snapCard(id);
@@ -352,6 +366,23 @@ function tagComboKey(ev,cardId,input){
 }
 function hideCard(id){ const before=snapCard(id); pushUndo('Card hidden', ()=>restoreCardSnap(id,before)); const c=ensureCard(id); c.hidden=true; c.hiddenUtc=new Date().toISOString(); if(openId===id) openId=null; if(workId===id) workId=null; save(); renderAll(); }
 function restoreCard(id){ const before=snapCard(id); ensureCard(id).hidden=false; pushUndo('Card restored', ()=>restoreCardSnap(id,before)); save(); renderAll(); }
+// An orphan (see orphanItems) back on the board, as a non-Claude item: in the column
+// it was in, with its tags and notes, under the title it was last seen with, and no
+// longer hidden. It keeps its session's id, so a note naming that id still finds it
+// and its fork links still hold — and if the transcript turns up again (its folder
+// watched once more), the scan makes it the session's card again (reclaimSessionCards).
+function keepAsItem(id){
+  const c=store.cards[id];
+  if(!c || c.nonClaude || sessionOnDisk(id)) return;
+  const before=snapCard(id);
+  pushUndo('Kept as an item', ()=>restoreCardSnap(id,before));
+  c.nonClaude=true;
+  c.title=(c.title||'').trim() || `Session ${shortSessionId(id)}`;
+  c.hidden=false;
+  touch(id);                // ...which also holds it on screen if the filters would drop it (updateKept)
+  scrollToCardId=id;
+  invalidateHay(id); save(); renderAll(true);
+}
 // Flags the card as deleted in organiser.json. Nothing is removed from disk; the
 // card simply disappears from every view. Restore from the Maintenance panel.
 function deleteCard(id){ const before=snapCard(id); pushUndo('Card flagged deleted', ()=>restoreCardSnap(id,before)); ensureCard(id).deleted=true; if(openId===id) openId=null; if(workId===id) workId=null; save(); renderAll(); }

@@ -136,8 +136,9 @@ function cycleParkedFilter(){
   updateParkedFilterUI(); render(); renderHidden(); renderDayFilter(false);
 }
 // How many cards carry each tag — the "(N)" on every chip. Counts live cards only:
-// deleted ones are gone for good, and hidden ones count only while the Hidden panel
-// is open. Every filter outside the tag bar narrows it too — the search box, the
+// deleted ones are gone for good, hidden ones count only while the Hidden panel is
+// open on its Hidden view, and cards whose session has gone from disk only while it
+// is open on the Gone view that draws them. Every filter outside the tag bar narrows it too — the search box, the
 // day/recency buttons, Recent, Type, Code, Checklist, Parked and the project — and so do
 // the other chips, read as ticking this one would leave them: a chip counts the
 // cards that would be on the board if it were ticked. So with AND, ticking one
@@ -150,10 +151,10 @@ function tagCounts(){
   const q=(document.getElementById('search').value||'').toLowerCase();
   const chips=tagFilter.size>0;
   const n={};
-  allItems().forEach(s=>{
+  allItems().concat(goneCardsShown()).forEach(s=>{
     const c=cardOf(s.id);
     if(c.deleted) return;
-    if(c.hidden && !showHidden) return;
+    if(c.hidden && !s.orphan && !hiddenCardsShown()) return;   // goneCardsShown() is already the panel's own population
     if(!(c.tags||[]).length) return;     // nothing to count, so skip the filter checks
     if(!passesNonTagFilters(s) || !match(s,q)) return;
     c.tags.forEach(t=>{ if(!chips || passesTagChips(c.tags, t)) n[t]=(n[t]||0)+1; });
@@ -501,8 +502,10 @@ function inSelectedDay(s){
   return activeDefs().some(def=>itemMatchesDef(s, def, now));
 }
 // How many cards a given button would filter in — respecting the tag filter and the
-// search box, and counting hidden cards only while the Hidden panel is visible (that's
-// the only time they're actually on-screen). This is the "(N)" beside each button.
+// search box, and counting hidden cards only while the Hidden panel is visible on its
+// Hidden view (that's the only time they're actually on-screen), and the cards whose
+// session has gone only while it shows the Gone view that draws them. This is the
+// "(N)" beside each button.
 // "All" (def.key===null) matches everything, so it counts the whole board as the other
 // filters leave it — the grand total. That normally equals Today + the weekday buttons
 // + Older, since those windows partition the timeline; it can read higher when a card
@@ -523,10 +526,10 @@ function dayFilterCounts(defs){
   const counts=new Map(defs.map(d=>[d.key,0]));
   const selected=defs.filter(d=>d.key!==null && dayFilterKeys.has(d.key));
   counts.selected=0;
-  allItems().forEach(s=>{
+  allItems().concat(goneCardsShown()).forEach(s=>{
     const c=cardOf(s.id);
     if(c.deleted) return;
-    if(c.hidden && !showHidden) return;
+    if(c.hidden && !s.orphan && !hiddenCardsShown()) return;   // goneCardsShown() is already the panel's own population
     if(!passesTagFilter(c)) return;
     if(!inRecentOpen(s)) return;
     if(!inTypeFilter(s)) return;

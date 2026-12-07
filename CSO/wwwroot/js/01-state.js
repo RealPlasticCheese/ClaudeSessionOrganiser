@@ -37,7 +37,8 @@ let lastDiagnostic=null;         // why the last scan looked the way it did (emp
 let imagesRoot='';
 let imagesBase='';
 let showHidden=false;
-let hiddenOrderRecent=false;     // Hidden panel only: order by most-recently-hidden instead of the board sort
+let hiddenOrderRecent=false;     // Hidden panel only: order by most-recently-hidden (in the Gone view, last-edited) instead of the board sort
+let hiddenView='hidden';         // which cards the Hidden panel draws: 'hidden', 'gone' (session off disk, not hidden) or 'gonehidden' (off disk, hidden) — see HIDDEN_VIEWS. The eye button always opens it on 'hidden'
 let tagPickerOpen=null;          // card id whose inline tag picker is visible (null = none)
 let titleEditId=null;            // card id whose title is being inline-edited via F2 (null = none)
 let sidHover='';                 // short session id (lower case) under the pointer while Ctrl is held — the card(s) it names wear .sid-hover (setSidHover). '' = none

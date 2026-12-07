@@ -83,6 +83,51 @@ test('adoption ignores a content-free pre-created card but not one with content'
   assert.deepEqual(h.j(`store.cards.othersess.tags`), ['x']); // the one with content untouched
 });
 
+// ---- a card on show while its item converts ----
+// Open or maximised, a card pauses refreshes — but not the scan that turns the item it
+// shows into its session, or it read "Waiting for the new session…" until closed.
+const waitingItem = () => ({ bucket: 'b1', tags: ['alpha'], description: 'd', notes: 'n', hidden: false, deleted: false, nonClaude: true, title: 'My item', pendingSessionSince: new Date().toISOString(), pendingSessionKnown: ['s1'] });
+const newSess = () => { const now = new Date().toISOString(); return { ...S('newsess', 'New', now), modifiedUtc: now }; };
+// An adoption scrolls the board to the session's card, which finds it by a selector.
+const freshConverting = (cards, sessions) => { fresh(cards, sessions); h.ctx.CSS = { escape: s => s }; };
+
+for (const view of ['maxId', 'openId']) {
+  test(`a scan bringing the session goes in while the item is the card on show (${view})`, () => {
+    freshConverting({ item: waitingItem() }, [S('s1', 'One')]);
+    h.ev(`${view}='item'`);
+    assert.equal(h.ev(`paused()`), true);
+    h.ev(`onSessions(${JSON.stringify([S('s1', 'One'), newSess()])})`);
+    assert.equal(h.ev(`pending`), null);
+    assert.equal(h.ev(`'item' in store.cards`), false);
+    assert.equal(h.ev(view), 'newsess');                // still on show, now as the session
+    assert.equal(h.ev(`store.cards.newsess.notes`), 'n');
+  });
+}
+
+test('a card on show still holds a scan that brings no session for it', () => {
+  freshConverting({ item: waitingItem(), s1: { bucket: 'b0', tags: [], description: 'x', notes: '', hidden: false, deleted: false } }, [S('s1', 'One')]);
+  h.ev(`maxId='s1'`);                                      // a different card is maximised
+  h.ev(`onSessions(${JSON.stringify([S('s1', 'One'), newSess()])})`);
+  assert.notEqual(h.ev(`pending`), null);
+  assert.equal(h.ev(`'item' in store.cards`), true);
+  h.ev(`maxId='item'`);                                    // and with nothing new on disk
+  h.ev(`pending=null; onSessions(${JSON.stringify([S('s1', 'One')])})`);
+  assert.notEqual(h.ev(`pending`), null);
+});
+
+test('a focused editor holds the scan; leaving it lets the conversion in', async () => {
+  freshConverting({ item: waitingItem() }, [S('s1', 'One')]);
+  h.ev(`maxId='item'; editorFocused=true;`);
+  h.ev(`onSessions(${JSON.stringify([S('s1', 'One'), newSess()])})`);
+  assert.notEqual(h.ev(`pending`), null);
+  assert.equal(h.ev(`'item' in store.cards`), true);
+  h.ev(`editorFocused=false; flushPending();`);
+  assert.equal(h.ev(`'item' in store.cards`), true);       // not inside the blur itself
+  await new Promise(r => setTimeout(r, 5));
+  assert.equal(h.ev(`pending`), null);
+  assert.equal(h.ev(`maxId`), 'newsess');
+});
+
 // ---- B10: card shape repair ----
 test('normaliseStore repairs malformed cards instead of letting render throw', () => {
   fresh({ s1: { bucket: 'nope', description: 5, hidden: 1, notes: null }, junk: 'string', arr: [] }, [S('s1', 'One'), S('junk', 'J'), S('arr', 'A')]);
@@ -2707,17 +2752,32 @@ test('the maintenance rows say what a card holds, and offer VS Code only while t
   assert.equal(h.ev(`store.vsCodeMru[0]`), 'live');
 });
 
-test('a card title or </> badge resumes the session; ctrl+click only makes it <1/>', () => {
+// One card's clickable controls, wired the way every view wires them, with each
+// listener kept by attribute and event type. fire() sends one event and says
+// whether its default was taken away.
+function wiredControls(...attrs) {
+  const on = {}, els = {};
+  for (const attr of attrs) {
+    const e = stubEl(); e.attributes[attr] = '';
+    e.addEventListener = (t, fn) => { (on[attr] ||= {})[t] = fn; };
+    els[attr] = e;
+  }
+  const scope = stubEl();
+  scope.querySelectorAll = sel => attrs.filter(a => sel === `[${a}]`).map(a => els[a]);
+  h.fn('wireSharedCardControls')(scope);
+  const fire = (attr, id, type, mods = {}) => {
+    els[attr].attributes[attr] = id;
+    let prevented = false;
+    on[attr][type]?.({ button: 0, stopPropagation() {}, preventDefault() { prevented = true; }, ...mods });
+    return prevented;
+  };
+  return { fire, click: (attr, id, mods) => fire(attr, id, 'click', mods), middle: (attr, id) => fire(attr, id, 'auxclick', { button: 1 }) };
+}
+
+test('a card title or </> badge resumes the session; ctrl+click or a middle-click only makes it <1/>', () => {
   fresh({}, [S('a', 'A'), S('b', 'B'), S('c', 'C')], { bridge: true });
   h.ev(`recordVsCodeOpen('a'); recordVsCodeOpen('b'); recordVsCodeOpen('c');`);   // <3/> a, <2/> b, <1/> c
-  // One card's two resume controls, wired the way every view wires them.
-  const on = {};
-  const control = attr => { const e = stubEl(); e.attributes[attr] = ''; e.addEventListener = (t, fn) => { on[attr] = fn; }; return e; };
-  const badge = control('data-vscode'), title = control('data-vscode-title');
-  const scope = stubEl();
-  scope.querySelectorAll = sel => (sel === '[data-vscode]' ? [badge] : sel === '[data-vscode-title]' ? [title] : []);
-  h.fn('wireSharedCardControls')(scope);
-  const click = (attr, id, mods = {}) => { (attr === 'data-vscode' ? badge : title).attributes[attr] = id; on[attr]({ stopPropagation() {}, ...mods }); };
+  const { fire, click, middle } = wiredControls('data-vscode', 'data-vscode-title');
   const opened = () => h.posted().filter(m => m.type === 'openVsCode').map(m => m.id);
 
   click('data-vscode-title', 'a', { ctrlKey: true });
@@ -2728,12 +2788,85 @@ test('a card title or </> badge resumes the session; ctrl+click only makes it <1
   assert.deepEqual(opened(), []);
   assert.equal(h.ev(`cardOf('b').vsCodeOpened`), true);        // counts as resumed for the Recent filter
 
+  // The mouse wheel's press, with no key held, skips the same way, on either control.
+  assert.equal(fire('data-vscode', 'c', 'mousedown', { button: 1 }), true);   // no autoscroll
+  assert.equal(fire('data-vscode', 'c', 'mousedown', { button: 0 }), false);  // a left press is left alone
+  middle('data-vscode', 'c');
+  assert.deepEqual(h.j(`store.vsCodeMru`), ['c', 'b', 'a']);
+  middle('data-vscode-title', 'a');
+  assert.deepEqual(h.j(`store.vsCodeMru`), ['a', 'c', 'b']);
+  assert.deepEqual(opened(), []);
+  fire('data-vscode-title', 'b', 'auxclick', { button: 2 });   // the right button isn't the wheel
+  assert.deepEqual(h.j(`store.vsCodeMru`), ['a', 'c', 'b']);
+
   click('data-vscode', 'c');                                   // a plain click still resumes
   click('data-vscode-title', 'a');
   assert.deepEqual(opened(), ['c', 'a']);
   assert.deepEqual(h.j(`store.vsCodeMru`), ['a', 'c', 'b']);
-  assert.match(h.ev(`vscodeBtnHtml(sessions[0], false)`), /Ctrl\+click to make it &lt;1\/&gt; without opening it/);
-  assert.match(h.ev(`titleRowHtml(sessions[0], false, false)`), /Ctrl\+click to make it &lt;1\/&gt; without opening it/);
+  assert.match(h.ev(`vscodeBtnHtml(sessions[0], false)`), /Ctrl\+click or middle-click to make it &lt;1\/&gt; without opening it/);
+  assert.match(h.ev(`titleRowHtml(sessions[0], false, false)`), /Ctrl\+click or middle-click to make it &lt;1\/&gt; without opening it/);
+});
+
+test('ctrl+click or a middle-click on "Card last edited" makes it now, and Undo puts the old stamp back', () => {
+  const old = new Date(Date.now() - 3 * 86400e3).toISOString();
+  fresh({ a: { bucket: 'b1', notes: 'kept', lastEditedUtc: old } }, [S('a', 'A', old)]);
+  // The stamp carries the control on the card and in the maximised view.
+  assert.match(h.ev(`editedStampHtml('a', cardOf('a'))`), /data-touch="a"[^>]*title="Ctrl\+click or middle-click \(or T with the card selected\) to make it now/);
+  const { fire, click, middle } = wiredControls('data-touch');
+  h.ev(`dayFilterKeys=new Set(['m15'])`);
+  const in15m = () => h.ev(`inSelectedDay(sessions[0])`);
+  assert.equal(in15m(), false);
+
+  // A plain click is the card's, which opens it: the stamp stays and nothing stops it.
+  let stopped = false;
+  click('data-touch', 'a', { stopPropagation() { stopped = true; } });
+  assert.equal(h.ev(`store.cards.a.lastEditedUtc`), old);
+  assert.equal(stopped, false);
+
+  click('data-touch', 'a', { ctrlKey: true });
+  const now = h.ev(`store.cards.a.lastEditedUtc`);
+  assert.ok(Date.now() - Date.parse(now) < 5000);
+  assert.equal(in15m(), true);                                  // back under 15m
+  assert.equal(h.ev(`store.cards.a.notes`), 'kept');            // nothing else changed
+  h.ev(`undo()`);
+  assert.equal(h.ev(`store.cards.a.lastEditedUtc`), old);
+
+  assert.equal(fire('data-touch', 'a', 'mousedown', { button: 1 }), true);
+  middle('data-touch', 'a');                                    // the wheel, no key held
+  assert.equal(in15m(), true);
+  h.ev(`undo()`);
+  assert.equal(h.ev(`store.cards.a.lastEditedUtc`), old);
+});
+
+test('a card never edited says "never", and T touches the selected card, which Undo takes back', () => {
+  const old = new Date(Date.now() - 3 * 86400e3).toISOString();
+  fresh({ b: { bucket: 'b1', lastEditedUtc: old } }, [S('a', 'A', old), S('b', 'B', old)]);
+  h.ctx.CSS = { escape: s => s };
+  // 'a' has nothing in the store, so it has no stamp — but still a stamp to touch.
+  assert.match(h.ev(`editedStampHtml('a', cardOf('a'))`), /data-touch="a"[^>]*>Card last edited: never</);
+  h.ev(`dayFilterKeys=new Set(['m15'])`);
+  const in15m = id => h.ev(`inSelectedDay(sessions.find(s=>s.id==='${id}'))`);
+  const press = (key, mods = {}) => {
+    const e = { key, ctrlKey: false, metaKey: false, altKey: false, target: { closest: () => null }, prevented: false, preventDefault() { this.prevented = true; }, ...mods };
+    h.fn('cardKeydown')(e);
+    return e;
+  };
+
+  h.ev(`selectedId='a'`);
+  assert.equal(press('t').prevented, true);
+  assert.equal(in15m('a'), true);
+  assert.ok(h.ev(`store.cards.a.lastEditedUtc`));
+  assert.match(h.ev(`editedStampHtml('a', cardOf('a'))`), /Card last edited: (?!never)/);
+  h.ev(`undo()`);
+  assert.equal(h.ev(`'a' in store.cards`), false);              // back to no entry at all
+
+  h.ev(`selectedId='b'`);
+  press('T');                                                   // Shift (or Caps Lock) too
+  assert.equal(in15m('b'), true);
+  h.ev(`undo()`);
+  assert.equal(h.ev(`store.cards.b.lastEditedUtc`), old);
+  press('t', { ctrlKey: true });                                // Ctrl+T is not T
+  assert.equal(h.ev(`store.cards.b.lastEditedUtc`), old);
 });
 
 test('the first state push names the cards of the sessions it carries', () => {
@@ -4193,4 +4326,149 @@ test('Ctrl held over a session id gives the card it names the sid-hover border, 
   handlers.mousemove(over(link, true));
   handlers.mouseout({ ctrlKey: true, relatedTarget: null });              // out of the window
   assert.deepEqual(on(), [false, false, false, false]);
+});
+
+// ---- the Hidden panel's Gone views: cards whose session has gone from disk ----
+test('orphans are the session cards with no transcript, and the three views split them from the hidden cards', () => {
+  fresh({
+    live: { bucket: 'b1', notes: 'on disk' },
+    liveHid: { bucket: 'b0', hidden: true, notes: 'x' },
+    gone: { bucket: 'b1', notes: 'orphan', title: 'Gone session' },
+    goneHid: { bucket: 'b0', hidden: true, tags: ['alpha'] },
+    goneDel: { bucket: 'b0', deleted: true, notes: 'x' },
+    item1: { bucket: 'b0', nonClaude: true, title: 'An item' },
+    itemHid: { bucket: 'b0', nonClaude: true, hidden: true, title: 'Hidden item' },
+  }, [S('live', 'Live'), S('liveHid', 'Live hidden')]);
+  assert.deepEqual(h.j(`orphanItems().map(s=>s.id).sort()`), ['gone', 'goneDel', 'goneHid']);   // items never are
+  assert.deepEqual(h.j(`orphanItem('gone')`), { id: 'gone', title: 'Gone session', orphan: true });
+  assert.equal(h.ev(`orphanItem('goneHid').title`), 'Session goneHid');       // no remembered title: its short id
+  assert.deepEqual(h.j(`viewSessions('hidden').map(s=>s.id).sort()`), ['itemHid', 'liveHid']);
+  assert.deepEqual(h.j(`viewSessions('gone').map(s=>s.id)`), ['gone']);
+  assert.deepEqual(h.j(`viewSessions('gonehidden').map(s=>s.id)`), ['goneHid']);   // flagged deleted is in none
+  assert.equal(h.ev(`isOrphan('gone')`), true);
+  assert.equal(h.ev(`isOrphan('item1')`), false);
+  assert.equal(h.ev(`isOrphan('live')`), false);
+  assert.equal(h.ev(`findItem('gone').orphan`), true);
+  assert.equal(h.ev(`findItem('live').title`), 'Live');
+  assert.equal(h.ev(`findItem('nope')`), null);
+  assert.equal(h.ev(`allItems().some(s=>s.id==='gone')`), false);              // never on the board
+  assert.equal(h.ev(`sidAndTitle('gone')`), 'gone - Gone session');          // the copy-id item names it
+  h.ev(`commitTitleEdit('gone', 'Renamed orphan')`);                          // a rename lands on the card
+  assert.equal(h.ev(`store.cards.gone.title`), 'Renamed orphan');
+});
+
+test('Keep as item puts an orphan back in its column as an item under the same id, and undo takes it back', () => {
+  fresh({ gone: { bucket: 'b1', hidden: true, notes: 'n', tags: ['alpha'], title: 'Gone session' } }, []);
+  h.ctx.CSS = { escape: s => s };                                             // the board scrolls to the kept card by a selector
+  h.ev(`keepAsItem('gone')`);
+  const c = h.j(`store.cards.gone`);
+  assert.equal(c.nonClaude, true);
+  assert.equal(c.hidden, false);
+  assert.equal(c.bucket, 'b1');                                               // its old column
+  assert.equal(c.title, 'Gone session');
+  assert.deepEqual(c.tags, ['alpha']);
+  assert.equal(c.notes, 'n');
+  assert.ok(c.lastEditedUtc);
+  assert.equal(h.ev(`allItems().some(s=>s.id==='gone' && s.nonClaude)`), true);
+  assert.deepEqual(h.j(`orphanItems()`), []);
+  h.ev(`undo()`);
+  assert.equal(h.ev(`!!store.cards.gone.nonClaude`), false);
+  assert.equal(h.ev(`store.cards.gone.hidden`), true);
+  // A card whose session is on disk is never made an item.
+  fresh({ live: { bucket: 'b1', notes: 'n' } }, [S('live', 'Live')]);
+  h.ev(`keepAsItem('live')`);
+  assert.equal(h.ev(`!!store.cards.live.nonClaude`), false);
+});
+
+test('a kept item whose session comes back is that session’s card again', () => {
+  fresh({ gone: { bucket: 'b1', notes: 'n', title: 'Gone session' } }, [], { bridge: true });
+  h.ctx.CSS = { escape: s => s };
+  h.ev(`keepAsItem('gone')`);
+  h.ev(`applySessions(${JSON.stringify([S('gone', 'Back again')])})`);
+  assert.equal(h.ev(`store.cards.gone.nonClaude`), false);
+  assert.equal(h.ev(`allItems().filter(s=>s.id==='gone').length`), 1);        // drawn once, as the session
+  assert.equal(h.ev(`store.cards.gone.title`), 'Back again');                 // rememberTitles takes it up again
+  assert.equal(h.ev(`store.cards.gone.bucket`), 'b1');
+  assert.equal(h.ev(`flushSave()`), true);
+});
+
+test('an orphan’s card greys its resume button, says it is gone, and offers Keep as item, Hide and Remove', () => {
+  fresh({
+    gone: { bucket: 'b1', notes: 'n', title: 'Gone session', hiddenUtc: '2026-01-01T00:00:00Z' },
+    goneHid: { bucket: 'b0', hidden: true, hiddenUtc: '2026-01-01T00:00:00Z', notes: 'x' },
+  }, []);
+  const html = id => h.ev(`cardEl(orphanItem('${id}'), true).innerHTML`);
+  const a = html('gone');
+  assert.match(a, /Session gone from disk/);
+  assert.match(a, /<button class="iconbtn-card" disabled title="The session file is in no watched folder/);
+  assert.doesNotMatch(a, /data-vscode=|data-vscode-title=/);                  // nothing to resume
+  assert.match(a, /data-keep-item="gone"/);
+  assert.match(a, /data-hide="gone"/);
+  assert.match(a, /data-remove-orphan="gone"/);
+  assert.doesNotMatch(a, /data-restore=|data-delete=/);                       // no column to restore it to
+  assert.doesNotMatch(a, /Hidden: /);                                          // an old hide stamp isn't shown on a card that isn't hidden
+  const b = html('goneHid');
+  assert.match(b, /Hidden: /);
+  assert.doesNotMatch(b, /data-hide=/);                                        // already hidden
+  assert.match(b, /data-keep-item="goneHid"/);
+  assert.match(b, /data-remove-orphan="goneHid"/);
+  assert.match(a, /aria-label="Keep as item" class="iconbtn-card"/);         // an icon on the card, to fit its width...
+  assert.match(h.ev(`orphanStateBtns('gone', store.cards.gone, true)`), />Keep as item<\/button>/);   // ...and words in the maximised card
+});
+
+test('the Hidden panel switches between its three views, each counted, and the eye button opens it on Hidden', () => {
+  fresh({
+    liveHid: { bucket: 'b0', hidden: true },
+    gone: { bucket: 'b1', notes: 'n', tags: ['alpha'] },
+    gone2: { bucket: 'b1', notes: 'm' },
+    goneHid: { bucket: 'b0', hidden: true, notes: 'x' },
+  }, [S('liveHid', 'Live hidden')]);
+  const els = {};
+  h.ctx.document.getElementById = id => (els[id] ??= stubEl());
+  h.ev(`renderHidden(true)`);                                                   // shut: the button still counts the hidden ones
+  assert.equal(els.hcount.textContent, '(1)');
+  h.ev(`openHiddenView('gone')`);
+  const panel = els.hiddenPanel.innerHTML;
+  assert.match(panel, /data-hview="hidden"[^>]*>Hidden <span class="muted">1</);
+  assert.match(panel, /class="segbtn active" data-hview="gone"[^>]*>Gone from disk <span class="muted">2</);
+  assert.match(panel, /data-hview="gonehidden"[^>]*>Gone, hidden <span class="muted">1</);
+  assert.match(panel, /<option value="recent">Last edited</);
+  assert.match(panel, /Keep as item<\/strong> \(the box with the up arrow\) puts a card back/);
+  h.ev(`tagFilter.set('alpha', true); renderHidden(true)`);                    // a filter: "n of total"
+  assert.match(els.hiddenPanel.innerHTML, /Gone from disk <span class="muted">1 of 2</);
+  assert.match(els.hiddenPanel.innerHTML, /Gone, hidden <span class="muted">0 of 1</);
+  h.ev(`tagFilter.clear(); setHiddenView('gonehidden')`);
+  assert.match(els.hiddenPanel.innerHTML, /<option value="recent">Recently hidden</);
+  h.ev(`toggleHiddenView()`);                                                   // shut: the view stays as it was...
+  assert.equal(h.ev(`hiddenView`), 'gonehidden');
+  h.ev(`toggleHiddenView()`);                                                   // ...but the eye button always opens it on Hidden
+  assert.equal(h.ev(`hiddenView`), 'hidden');
+  assert.match(els.hiddenPanel.innerHTML, /class="segbtn active" data-hview="hidden"/);
+});
+
+test('tag and day counts, the oldest badge and the report take in the panel’s cards only while it shows them', () => {
+  fresh({
+    liveHid: { bucket: 'b0', hidden: true, tags: ['alpha'] },
+    gone: { bucket: 'b1', tags: ['alpha', 'beta'], notes: 'n' },
+  }, [S('liveHid', 'Live hidden'), S('board', 'On board')]);
+  const tags = () => h.j(`tagCounts()`);
+  const all = () => h.ev(`dayFilterCounts(dayFilterDefs()).get(null)`);
+  assert.deepEqual(tags(), {});                                                 // panel shut: neither
+  assert.equal(all(), 1);                                                       // the board's one card
+  h.ev(`showHidden=true; hiddenView='hidden'`);
+  assert.deepEqual(tags(), { alpha: 1 });                                       // the hidden card
+  assert.equal(all(), 2);
+  assert.equal(h.ev(`hiddenCardsShown()`), true);
+  h.ev(`hiddenView='gone'`);
+  assert.deepEqual(tags(), { alpha: 1, beta: 1 });                              // the orphan, not the hidden card
+  assert.equal(all(), 2);
+  assert.equal(h.ev(`hiddenCardsShown()`), false);                              // so the badge and the report leave hidden cards out
+});
+
+test('Maintenance offers to review its orphaned cards in the panel', () => {
+  fresh({ gone: { bucket: 'b0', notes: 'n' } }, []);
+  let html = '';
+  h.ctx.document.getElementById = id => { const e = stubEl(); if (id === 'maintBody') Object.defineProperty(e, 'innerHTML', { set(v) { html = v; }, get() { return html; } }); return e; };
+  h.ev(`renderMaintenance()`);
+  assert.match(html, /<button data-review-orphans [^>]*>Review in panel<\/button>/);
 });

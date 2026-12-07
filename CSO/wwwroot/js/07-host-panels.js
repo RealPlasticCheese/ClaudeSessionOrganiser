@@ -6,7 +6,7 @@
 
 // ---- incoming session updates ----
 function onSessions(list){
-  if(paused()){
+  if(holdScan(list)){
     pending=list;
     const known=new Set(sessions.map(s=>s.id));
     const fresh=list.filter(s=>!known.has(s.id)).length;
@@ -44,6 +44,19 @@ function rememberTitles(list){
   }
   return n;
 }
+// An orphan kept as an item (keepAsItem) keeps its session's id, so if that session
+// turns up on disk again — its project folder watched once more — the card is the
+// session's card again: drawn from the scan, with the transcript actions back. Runs
+// before rememberTitles, which leaves items alone.
+function reclaimSessionCards(list){
+  let n=0;
+  for(const s of list){
+    const c=store.cards[s.id]; if(!c || !c.nonClaude) continue;
+    c.nonClaude=false; delete c.pendingSessionSince; delete c.pendingSessionKnown;
+    invalidateHay(s.id); n++;
+  }
+  return n;
+}
 function applySessions(list){
   const prev=sessionPrints, next=new Map(list.map(s=>[s.id, printOf(s)]));
   let added=false, removed=false; const changed=[];
@@ -57,17 +70,18 @@ function applySessions(list){
   const adopted=adoptPendingSessions(list);
   // A session started since the board opened takes <1/> (see recordNewSessions).
   const started=recordNewSessions(list);
+  const reclaimed=reclaimSessionCards(list);
   const titled=rememberTitles(list);
-  if(adopted||started||titled) save();
+  if(adopted||started||reclaimed||titled) save();
   showPendingBadge(null);
   // A watcher tick during an active session mostly changes nothing the board
   // shows — the file grew, the same title and stamps came back. Rebuilding every
   // card's DOM for that lost scroll positions and hover states for nothing.
-  if(!added && !removed && !changed.length && !adopted && !started && prev.size>0){ setStatus(); return; }
+  if(!added && !removed && !changed.length && !adopted && !started && !reclaimed && prev.size>0){ setStatus(); return; }
   // Only activity stamps moved, the order can't change (not sorted by them), and no
   // card moves into or out of the filters: patch the stamps in place, the way the
   // age tick does, and move the newest/oldest tints to whichever cards hold them now.
-  const onlyStamps = !added && !removed && !adopted && !started && changed.every(id=>{ const o=prev.get(id).split('|'), n=next.get(id).split('|'); return o[0]===n[0] && o[2]===n[2] && o[3]===n[3]; });
+  const onlyStamps = !added && !removed && !adopted && !started && !reclaimed && changed.every(id=>{ const o=prev.get(id).split('|'), n=next.get(id).split('|'); return o[0]===n[0] && o[2]===n[2] && o[3]===n[3]; });
   if(onlyStamps && (store.sortMode||'claude')!=='claude' && !filtersMoved(changed, drawn, list)){ tickAges(); paintActRows(); setStatus(); return; }
   renderAll(); setStatus();
 }
@@ -86,7 +100,25 @@ function filtersMoved(ids, before, after){
     return passesBoardFilters(o,c,q)!==passesBoardFilters(n,c,q);
   });
 }
-function flushPending(){ if(pending && !paused()) applySessions(pending); }
+// Whether a scan waits in `pending` rather than going in now. Whatever pauses the
+// board holds it, with one exception: a card open or maximised on an item waiting to
+// become its session lets in the scan that brings that session. That change is what
+// the card says it's waiting for, and holding it left the card reading "Waiting for
+// the new session…", Cancel button and all, until it was closed. Everything else
+// that pauses still holds it, a focused editor above all: its handlers are wired to
+// the item's id, which the adoption deletes.
+function holdScan(list){
+  if(!paused()) return false;
+  if(pausedBesidesCard()) return true;
+  return !planAdoptions(list).pairs.some(([id])=>id===maxId || id===openId);
+}
+function flushPending(){
+  if(!pending) return;
+  if(!paused()){ applySessions(pending); return; }
+  // Let in by holdScan's exception, from an editor's blur. A blur can fire while the
+  // maximised card is part-way through being rebuilt, so it goes in once that's done.
+  if(!holdScan(pending)) setTimeout(()=>{ if(pending && !holdScan(pending)) applySessions(pending); }, 0);
+}
 
 function manualRefresh(){
   if(pending) applySessions(pending);
@@ -243,7 +275,7 @@ function renderMaintenance(){
     ? `<div class="hint" style="margin-top:0;">Cards whose session file is no longer in any watched folder. They still hold notes, tags or a flag, which is why they were kept — each row shows what. A session that lives in a project folder you don't watch comes back with <em>Add all projects</em> (folders label); what stays here is gone from disk, so there is nothing to open in VS Code. Remove them once you're sure.</div><div class="maint-list">`
       + orph.map(id=>{ const c=store.cards[id]; const what=[c.notes?'notes':'', c.description?'status':'', (c.tags&&c.tags.length)?`${c.tags.length} tag${c.tags.length===1?'':'s'}`:'', c.hidden?'hidden':'', c.deleted?'deleted':''].filter(Boolean).join(', ');
           return `<div class="maint-row">${maintTitleHtml(id)}<span class="hint">${esc(what||'in '+bucketName(c.bucket))}</span><button class="danger" data-purge-one="${esc(id)}">Remove</button></div>`; }).join('')
-      + `</div><div class="row" style="margin-top:8px;"><button class="danger" data-purge-orphans title="Take them all out of organiser.json (a snapshot is written first)">Remove all ${orph.length}</button></div>`
+      + `</div><div class="row" style="margin-top:8px; gap:8px;"><button data-review-orphans title="Close this and open the Hidden panel on these cards — each one as the full card, notes and all, with Keep as item and Remove on it">Review in panel</button><button class="danger" data-purge-orphans title="Take them all out of organiser.json (a snapshot is written first)">Remove all ${orph.length}</button></div>`
     : `<div class="muted" style="font-size:12px;">None — every card has its session on disk or is a non-Claude item.</div>`;
   h+='</div>';
   body.innerHTML=h;
@@ -251,6 +283,9 @@ function renderMaintenance(){
   body.querySelectorAll('[data-vscode-row]').forEach(b=>b.onclick=()=>resumeFromMaintenance(b.getAttribute('data-vscode-row')));
   body.querySelectorAll('[data-purge-one]').forEach(b=>b.onclick=()=>purgeCards([b.getAttribute('data-purge-one')],'orphaned card'));
   const po=body.querySelector('[data-purge-orphans]'); if(po) po.onclick=()=>purgeCards(orphanCards(),'orphaned cards');
+  // The panel's Gone views draw these as full cards: the not-hidden ones first, since
+  // nothing else on screen shows them, else the hidden ones.
+  const ro=body.querySelector('[data-review-orphans]'); if(ro) ro.onclick=()=>{ closeMaintenance(); openHiddenView(goneSessions(false).length ? 'gone' : 'gonehidden'); };
   const pd=body.querySelector('[data-purge-deleted]'); if(pd) pd.onclick=()=>purgeCards(deletedCards(),'deleted cards');
   const sn=document.getElementById('maintSnap'); if(sn) sn.onclick=()=>send(MSG.snapshot);
 }

@@ -127,12 +127,14 @@ async function centre(ev, sel, scroll = 'center') {
 }
 
 // A real press and release at the element's centre. `modifiers` as CDP counts them
-// (MODS below: Ctrl = 2), for a Ctrl+click.
-async function clickAt(cdp, ev, sel, { modifiers = 0, scroll } = {}) {
+// (MODS below: Ctrl = 2), for a Ctrl+click. `button` 'middle' is a press of the
+// mouse wheel, which Chromium answers with auxclick rather than click.
+async function clickAt(cdp, ev, sel, { modifiers = 0, scroll, button = 'left' } = {}) {
   const { x, y } = await centre(ev, sel, scroll);
+  const buttons = button === 'middle' ? 4 : 1;
   await cdp('Input.dispatchMouseEvent', { type: 'mouseMoved', x, y, modifiers });
-  await cdp('Input.dispatchMouseEvent', { type: 'mousePressed', x, y, button: 'left', buttons: 1, clickCount: 1, modifiers });
-  await cdp('Input.dispatchMouseEvent', { type: 'mouseReleased', x, y, button: 'left', buttons: 0, clickCount: 1, modifiers });
+  await cdp('Input.dispatchMouseEvent', { type: 'mousePressed', x, y, button, buttons, clickCount: 1, modifiers });
+  await cdp('Input.dispatchMouseEvent', { type: 'mouseReleased', x, y, button, buttons: 0, clickCount: 1, modifiers });
 }
 
 // Two frames and a beat: long enough for a render, a resize or a class change to
@@ -301,10 +303,13 @@ const commands = {
 
   // Real mouse events, not element.click(): some controls act on mousedown (the
   // maximised card's Preview/Edit switch), and a synthetic click never sends one.
-  async click([sel]) {
+  // --ctrl holds Ctrl through the click; --middle presses the mouse wheel instead.
+  async click(args) {
+    const sel = args.find(a => !a.startsWith('--'));
     if (!sel) usage();
-    await withBoard(({ cdp, ev }) => clickAt(cdp, ev, sel));
-    console.log(`clicked ${sel}`);
+    const modifiers = args.includes('--ctrl') ? MODS.Ctrl : 0, button = args.includes('--middle') ? 'middle' : 'left';
+    await withBoard(({ cdp, ev }) => clickAt(cdp, ev, sel, { modifiers, button }));
+    console.log(`clicked ${sel}${modifiers ? ' with Ctrl' : ''}${button === 'middle' ? ' (middle)' : ''}`);
   },
 
   async type([text]) { if (text == null) usage(); await withBoard(({ cdp }) => cdp('Input.insertText', { text })); console.log('typed'); },
@@ -773,6 +778,7 @@ function usage() {
      [--el "<selector>"] [--pad N]  ...or just one element, N px around it (default 8)
      [--scale N]                    ...at N times the pixels, for a close-up
   click "<selector>"                real mouse click at the element's centre
+        [--ctrl] [--middle]         ...with Ctrl held, or with the mouse wheel's button
   type "<text>"                     insert text where the focus is
   key <Key|Ctrl+Key>                Enter Escape Tab Backspace Delete Home End arrows F2 F3 F4, letters, digits
   drop "<selector>" <file>...       drag files in from outside onto the element ("sample" = a test PNG)

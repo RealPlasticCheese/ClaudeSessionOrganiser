@@ -227,6 +227,25 @@ function nonClaudeItems(){
 // non-Claude items. Everything that draws/orders cards iterates this, not the raw
 // disk list (which the host overwrites on every refresh).
 function allItems(){ return sessions.concat(nonClaudeItems()); }
+// Orphans: session cards whose transcript is in no watched folder. A card that holds
+// something a person put there outlives its session (normaliseStore drops the rest),
+// but the board is drawn from the disk scan, so such a card sits on no column. The
+// Hidden panel's two Gone views draw them, as session-shaped objects the way the
+// non-Claude items are: the title is the last one the board saw (rememberTitles), and
+// orphan:true switches off everything that needs the transcript. Not in allItems():
+// the board, the report and Find in files never take them.
+function orphanItems(){
+  const onDisk=new Set(sessions.map(s=>s.id));
+  return Object.keys(store.cards).filter(id=>!store.cards[id].nonClaude && !onDisk.has(id)).map(orphanItem);
+}
+function orphanItem(id){
+  const c=store.cards[id]||{};
+  return {id, title:(c.title||'').trim() || `Session ${shortSessionId(id)}`, orphan:true};
+}
+function isOrphan(id){ const c=store.cards[id]; return !!c && !c.nonClaude && !sessionOnDisk(id); }
+// Any card by id, wherever it is drawn — the board's working set, then the orphans —
+// for the views that open one card (the maximised card, its export).
+function findItem(id){ return allItems().find(x=>x.id===id) || (isOrphan(id) ? orphanItem(id) : null); }
 // Create a new non-Claude item in Backlog and drop straight into renaming it.
 // It shows whatever the filters say, and stays until they change (pinNewItem).
 function newItem(){
