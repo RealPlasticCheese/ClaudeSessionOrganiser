@@ -55,6 +55,7 @@ public class BoardServerTests
                 {
                     FetchUsage = () => Task.FromResult(new ClaudeUsage.UsageSnapshot(null, null, null, "not in tests")),
                     ProjectsDirectory = rig.Dir.Sub("projects"),
+                    LiveSessionsDirectory = rig.Dir.Sub("live"),
                     FolderDebounce = TimeSpan.FromMilliseconds(50),
                     StoreDebounce = TimeSpan.FromMilliseconds(50),
                 },

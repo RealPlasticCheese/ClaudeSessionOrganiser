@@ -80,6 +80,9 @@ public sealed class HostRig : IAsyncDisposable
     public TempDir Dir { get; } = new();
     public string Sessions { get; }
     public string Projects { get; }
+    /// <summary>The host's Claude Code process-file folder — empty, and not the
+    /// machine's, so a test never sees the sessions running where it runs.</summary>
+    public string Live { get; }
     public string StoreDir { get; }
     public Store StoreFile { get; private set; } = null!;
     public FakeShell Shell { get; } = new();
@@ -96,12 +99,15 @@ public sealed class HostRig : IAsyncDisposable
     {
         Sessions = Dir.Sub("sessions");
         Projects = Dir.Sub("projects");
+        Live = Dir.Sub("live");
         StoreDir = Path.Combine(Dir.Path, "store");
     }
 
     /// <param name="seed">Changes to the seeded store before the host loads it.</param>
     /// <param name="rawStore">organiser.json's text, instead of a seeded store.</param>
-    public static async Task<HostRig> StartAsync(Action<OrganiserStore>? seed = null, string? rawStore = null, bool start = true)
+    /// <param name="options">Changes to the rig's host options, given the rig.</param>
+    public static async Task<HostRig> StartAsync(Action<OrganiserStore>? seed = null, string? rawStore = null, bool start = true,
+        Func<HostRig, BoardHostOptions, BoardHostOptions>? options = null)
     {
         var rig = new HostRig();
         Directory.CreateDirectory(rig.StoreDir);
@@ -114,7 +120,7 @@ public sealed class HostRig : IAsyncDisposable
             Assert.True(new Store(rig.StoreDir).Save(s));
         }
         rig.StoreFile = new Store(rig.StoreDir, rig.Clock);
-        var options = new BoardHostOptions
+        var hostOptions = new BoardHostOptions
         {
             ImagesBase = "/img/",
             Clock = rig.Clock,
@@ -122,8 +128,11 @@ public sealed class HostRig : IAsyncDisposable
             ProjectsDirectory = rig.Projects,
             FolderDebounce = TimeSpan.FromMilliseconds(50),
             StoreDebounce = TimeSpan.FromMilliseconds(50),
+            LiveSessionsDirectory = rig.Live,
+            LiveDebounce = TimeSpan.FromMilliseconds(50),
         };
-        rig.Host = await rig.Loop.InvokeAsync(() => new BoardHost(rig.StoreFile, rig.Shell, rig.Loop, options));
+        if (options is not null) hostOptions = options(rig, hostOptions);
+        rig.Host = await rig.Loop.InvokeAsync(() => new BoardHost(rig.StoreFile, rig.Shell, rig.Loop, hostOptions));
         if (start) await rig.Loop.InvokeAsync(rig.Host.Start);
         return rig;
     }

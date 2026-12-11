@@ -7,6 +7,11 @@ namespace SessionOrganiser;
 /// <summary>A fresh scan: the watcher fired, or the board asked.</summary>
 public sealed record SessionsPayload(List<SessionInfo> Sessions, FolderDiagnostic Diagnostic);
 
+/// <summary>Every session a running Claude Code process holds, and what it is doing
+/// (see <see cref="LiveSessions"/>). Sent whole, after the opening state and
+/// whenever it changes; a session that isn't in it isn't running.</summary>
+public sealed record LivePayload(List<LiveSession> Sessions);
+
 /// <summary>A host-side condition for the status line; <paramref name="Level"/> is
 /// <c>warn</c> or <c>ok</c>.</summary>
 public sealed record NoticePayload(string Level, string Text);

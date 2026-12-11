@@ -1,5 +1,6 @@
 using System.Diagnostics;
 using System.Text;
+using System.Text.Json;
 
 namespace SessionOrganiser;
 
@@ -26,6 +27,16 @@ public sealed record BoardHostOptions
 
     /// <summary>How long organiser.json must be quiet before a hand edit is adopted.</summary>
     public TimeSpan StoreDebounce { get; init; } = TimeSpan.FromMilliseconds(400);
+
+    /// <summary>Where Claude Code keeps a file per running process (see <see cref="LiveSessions"/>).</summary>
+    public string LiveSessionsDirectory { get; init; } = LiveSessions.DefaultDirectory;
+
+    /// <summary>How long that folder must be quiet before it is read again.</summary>
+    public TimeSpan LiveDebounce { get; init; } = TimeSpan.FromMilliseconds(200);
+
+    /// <summary>How often that folder is read whether or not it changed: a process
+    /// that crashed leaves its file behind and never writes to it again.</summary>
+    public TimeSpan LivePoll { get; init; } = TimeSpan.FromSeconds(10);
 }
 
 /// <summary>
@@ -56,6 +67,14 @@ public sealed class BoardHost : IBridgeHost
     // used to be overwritten by the next UI save. See StartStoreWatcher.
     private FileSystemWatcher? _storeWatcher;
     private readonly Debouncer _storeDebounce;
+    // Third, on Claude Code's running-process files, with a poll beside it. See ReadLiveAsync.
+    private readonly LiveSessions _live = new();
+    private FileSystemWatcher? _liveWatcher;
+    private readonly Debouncer _liveDebounce;
+    private ITimer? _liveTimer;
+    private List<LiveSession> _liveNow = [];
+    private string? _liveSentJson;
+    private bool _liveReading, _liveQueued;
     private ITimer? _usageTimer;
     private ClaudeUsage.UsageSnapshot? _lastGoodUsage;
     private DateTime _usageNextFetch = DateTime.MinValue;
@@ -105,6 +124,7 @@ public sealed class BoardHost : IBridgeHost
         _parseCache.Load(storeFile.ParseCachePath);
         _folderDebounce = new Debouncer(loop, _options.FolderDebounce, PushSessions, _clock);
         _storeDebounce = new Debouncer(loop, _options.StoreDebounce, OnStoreFileQuiet, _clock);
+        _liveDebounce = new Debouncer(loop, _options.LiveDebounce, ReadLive, _clock);
     }
 
     /// <summary>The store as the host holds it now. The board's saves replace the
@@ -115,7 +135,8 @@ public sealed class BoardHost : IBridgeHost
     public string ImagesDirectory => _images.Root;
 
     /// <summary>
-    /// Start watching: the sessions folders and organiser.json itself. Then age out
+    /// Start watching: the sessions folders, organiser.json itself and the files
+    /// Claude Code keeps for its running sessions. Then age out
     /// cached images nothing points at any more — once per start, and off the
     /// owning thread, since it walks a folder and deletes, and neither the board nor
     /// the first scan is waiting on the answer. What must NOT happen off that
@@ -126,6 +147,7 @@ public sealed class BoardHost : IBridgeHost
     {
         StartWatchers(_store.Roots);
         StartStoreWatcher();
+        StartLive();
         var referenced = ImageReferences();
         _ = Task.Run(() => PruneImageCache(referenced));
     }
@@ -179,8 +201,11 @@ public sealed class BoardHost : IBridgeHost
         foreach (var w in _watchers) w.Dispose();
         _watchers.Clear();
         _storeWatcher?.Dispose();
+        _liveWatcher?.Dispose();
+        _liveTimer?.Dispose();
         _folderDebounce.Dispose();
         _storeDebounce.Dispose();
+        _liveDebounce.Dispose();
         _usageTimer?.Dispose();
         if (!_saves.FlushAsync().Wait(TimeSpan.FromSeconds(5)) || !_saves.LastWriteOk)
             _storeFile.WriteEmergencyCopy(_store);
@@ -503,6 +528,9 @@ public sealed class BoardHost : IBridgeHost
                         ImagesBase = _options.ImagesBase,
                     });
                     _stateSent = true;
+                    // A new page knows nothing of what's running until told, and
+                    // the folder may not change again for a while.
+                    PostLive(force: true);
                 }
                 else if (_stateSent)
                 {
@@ -1117,6 +1145,101 @@ public sealed class BoardHost : IBridgeHost
         Log.Info("Store", "organiser.json reloaded from disk (external edit)");
         PushState();
         Post(Push.Notice, new NoticePayload("ok", "organiser.json reloaded from disk."));
+    }
+
+    // ---- Running sessions ---------------------------------------------------
+    //
+    // Claude Code writes a small file per running process, saying which session it
+    // holds and whether Claude is working in it ("busy") or has finished its turn
+    // ("idle"). The board draws a spinner or a tick from it and filters on it, so
+    // it has to be current: the folder is watched, and read again every LivePoll
+    // as well, because a process that crashed leaves its file behind and the only
+    // way to notice is to look for the process. The read is off the owning thread
+    // (it opens files and asks the process table) and the board is told only when
+    // the answer changes.
+
+    private void StartLive()
+    {
+        StartLiveWatcher();
+        // Due now, so the first answer is ready for the opening state.
+        _liveTimer ??= _clock.CreateTimer(_ => _loop.Post(ReadLive), null, TimeSpan.Zero, _options.LivePoll);
+    }
+
+    /// <summary>Watch the folder, once it exists. Until then the poll keeps
+    /// looking: Claude Code makes it the first time it runs.</summary>
+    private void StartLiveWatcher()
+    {
+        if (_liveWatcher is not null || _shutDown) return;
+        var dir = _options.LiveSessionsDirectory;
+        if (string.IsNullOrWhiteSpace(dir) || !Directory.Exists(dir)) return;
+        try
+        {
+            var watcher = new FileSystemWatcher(dir, "*.json")
+            {
+                NotifyFilter = NotifyFilters.LastWrite | NotifyFilters.Size | NotifyFilters.FileName,
+            };
+            watcher.Changed += OnLiveFolderChanged;
+            watcher.Created += OnLiveFolderChanged;
+            watcher.Deleted += OnLiveFolderChanged;
+            watcher.Renamed += OnLiveFolderChanged;
+            // An overflow, or the folder going away: start over with a fresh watcher
+            // (the read makes one again if the folder is still there).
+            watcher.Error += (_, args) =>
+            {
+                Log.Warn("LiveWatcher", args.GetException(), "restarting");
+                _loop.Post(() => { _liveWatcher?.Dispose(); _liveWatcher = null; ReadLive(); });
+            };
+            watcher.EnableRaisingEvents = true;
+            _liveWatcher = watcher;
+        }
+        catch (Exception ex)
+        {
+            Log.Warn("BoardHost.StartLiveWatcher", ex);
+            // The poll still reads it.
+        }
+    }
+
+    private void OnLiveFolderChanged(object sender, FileSystemEventArgs e) => _liveDebounce.Trigger();
+
+    private void ReadLive() => _ = ReadLiveAsync();
+
+    /// <summary>Read the folder and tell the board if anything changed. One read at
+    /// a time; a request mid-read is one more read after it.</summary>
+    private async Task ReadLiveAsync()
+    {
+        if (_shutDown) return;
+        if (_liveReading) { _liveQueued = true; return; }
+        _liveReading = true;
+        try
+        {
+            do
+            {
+                _liveQueued = false;
+                StartLiveWatcher();
+                var dir = _options.LiveSessionsDirectory;
+                var now = await Task.Run(() => _live.Read(dir));
+                if (_shutDown) return;
+                _liveNow = now;
+                PostLive(force: false);
+            } while (_liveQueued);
+        }
+        finally
+        {
+            _liveReading = false;
+        }
+    }
+
+    /// <summary>Send what's running — once the board has a store to apply it to,
+    /// and, unless <paramref name="force"/>d, only when it differs from what the
+    /// board was last sent.</summary>
+    private void PostLive(bool force)
+    {
+        if (!_stateSent) return;
+        var payload = new LivePayload(_liveNow);
+        var json = JsonSerializer.Serialize(payload, Bridge.JsonOpts);
+        if (!force && json == _liveSentJson) return;
+        _liveSentJson = json;
+        Post(Push.Live, payload);
     }
 
     /// <summary>

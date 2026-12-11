@@ -377,6 +377,80 @@ function inTypeFilter(s){
   if(v==='all') return true;
   return isNonClaude(s.id) ? v==='items' : v==='sessions';
 }
+// ---- the Live filter ----
+// Narrows the board by what each session is doing in Claude Code right now:
+// 'busy' the ones Claude is working in (the cards wearing the spinner), 'idle'
+// the ones open and waiting for you (the tick), 'closed' the ones no Claude Code
+// process holds (no icon). Items and gone cards pass none of them: no process can
+// hold either. Runtime-only, unlike Type and Recent beside it: what it shows
+// changes by itself, so a board that opened on yesterday's "busy" would show
+// something nobody asked for.
+const LIVE_FILTERS=['busy','idle','closed'];
+// The button a card answers to, or '' for none: an item or a gone card, or a
+// session held under a status the board doesn't know (open, so not closed, but
+// neither of the other two).
+function liveFilterKey(s){
+  if(s.orphan || isNonClaude(s.id)) return '';
+  return liveSessions.has(s.id) ? liveStateOf(s.id) : 'closed';
+}
+function inLiveFilter(s){ return !liveFilter.size || liveFilter.has(liveFilterKey(s)); }
+// Click a button to show just its cards, the only lit one (or Off) to stop
+// filtering. Ctrl+click adds a button to the lit ones or takes it out, as on the
+// day buttons, so ✓ and ⊘ together show every session Claude isn't working in.
+function setLiveFilter(v, ev){
+  if(!LIVE_FILTERS.includes(v)) liveFilter=new Set();
+  else if(ev && (ev.ctrlKey || ev.metaKey)){
+    const next=new Set(liveFilter);
+    if(next.has(v)) next.delete(v); else next.add(v);
+    liveFilter=next;
+  }
+  else liveFilter = (liveFilter.size===1 && liveFilter.has(v)) ? new Set() : new Set([v]);
+  updateLiveFilterUI(); render(); renderHidden(); renderDayFilter(false);
+}
+const LIVE_BUTTONS=[['livebusy','busy'],['liveidle','idle'],['liveclosed','closed']];
+function updateLiveFilterUI(){
+  [['liveoff',''], ...LIVE_BUTTONS].forEach(([id,key])=>{
+    const b=document.getElementById(id);
+    if(b) b.classList.toggle('active', key ? liveFilter.has(key) : !liveFilter.size);
+  });
+}
+// The "(N)" after each icon: how many cards that button would show, as the other
+// filters stand. dayFilterCounts counts them alongside the day buttons, and
+// renderDayFilter hands them here. The icons carry their names in aria-label, which
+// a screen reader reads instead of the button's content, so the count goes in it too.
+const LIVE_LABELS={busy:'Claude working', idle:'Waiting for you', closed:'Closed'};
+function paintLiveCounts(n){
+  LIVE_BUTTONS.forEach(([id,key])=>{
+    const b=document.getElementById(id); if(!b) return;
+    const cnt=b.querySelector('.live-n'); if(cnt) cnt.textContent=`(${n[key]})`;
+    b.setAttribute('aria-label', `${LIVE_LABELS[key]} (${n[key]})`);
+  });
+}
+// What's running, from the host: whenever it changes, and once after the opening
+// state. The icons are set in place. Under the filter a session starting or
+// finishing moves its card into or out of view, so the board is drawn again;
+// otherwise only the counts move, the Live buttons' own among them.
+function onLive(p){
+  const before=liveSessions;
+  liveSessions=new Map(((p && p.sessions)||[]).filter(x=>x && x.id).map(x=>[x.id, {status:x.status, sinceUtc:x.sinceUtc||null}]));
+  paintLiveIcons();
+  if(liveFilter.size && liveFilterMoved(before, liveSessions)) redrawForLive();
+  else renderDayFilter(false);
+}
+// Does any session now pass the filter where it didn't, or the other way round?
+// Only ids in one map or the other can have moved: one in neither was closed and is.
+function liveFilterMoved(before, after){
+  const state=(m,id)=>{ const l=m.get(id); return l ? l.status : 'closed'; };
+  for(const id of new Set([...before.keys(), ...after.keys()]))
+    if(liveFilter.has(state(before,id))!==liveFilter.has(state(after,id))) return true;
+  return false;
+}
+// Not under the pointer while you're busy with the board — a drag, an open card,
+// a menu: whatever holds a scan holds this too, and flushPending catches it up.
+function redrawForLive(){
+  if(paused()){ liveRedrawOwed=true; return; }
+  renderAll();
+}
 // Give every not-yet-ordered card an explicit position so manual drags have a
 // stable baseline. New cards are appended after existing ordered ones, newest
 // (by Claude timestamp) first. Only writes — and only saves — if something was

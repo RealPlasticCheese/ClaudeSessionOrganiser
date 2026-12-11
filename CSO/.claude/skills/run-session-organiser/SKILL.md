@@ -84,9 +84,24 @@ node .claude/skills/run-session-organiser/driver.mjs quit
 
 Everything lands in `%TEMP%\session-organiser-run\`: `store\` (the `CSO_STORE_DIR`
 the app runs on: `organiser.json`, `Images\`, the `WebView2\` profile), `sessions\`
-(the folder the board watches), `shots\` (screenshots), `sample.png`, and
+(the folder the board watches), `live\` (the `CSO_LIVE_SESSIONS_DIR` it reads
+running Claude Code sessions from: empty, so the scratch board never shows the ones
+running on this machine), `shots\` (screenshots), `sample.png`, and
 `state.json` (pid, port and store of the running app). Every `launch` wipes and
-re-seeds `store\` and `sessions\`.
+re-seeds `store\` and `sessions\`, and empties `live\`.
+
+To put a spinner or a tick on a card, write a process file into `live\` the way
+Claude Code does. `pid` must be a running process (the app's own, from
+`state.json`, will do), and the board picks it up within a moment:
+
+```bash
+W="$LOCALAPPDATA/Temp/session-organiser-run"
+PID=$(node -e "console.log(require(process.argv[1]).pid)" "$W/state.json")
+echo "{\"pid\":$PID,\"sessionId\":\"aaaaaaaa-0000-4000-8000-000000000001\",\"status\":\"busy\"}" > "$W/live/a.json"
+node .claude/skills/run-session-organiser/driver.mjs wait "liveStateOf('aaaaaaaa-0000-4000-8000-000000000001')==='busy'"
+```
+
+`"status":"idle"` gives the tick; deleting the file takes the icon away.
 
 The seed: session `aaaaaaaa-0000-4000-8000-000000000001` ("Driver test session", a
 real two-turn transcript) in **Backlog**, and non-Claude item `item-1-1` ("Driver
@@ -182,9 +197,9 @@ dotnet test --project Tests/SessionOrganiser.Tests.csproj
 node --test Tests/js/board.test.js Tests/js/webbridge.test.js
 ```
 
-`dotnet test` passes 492 and skips 11: those read live data, and run with
+`dotnet test` passes 507 and skips 11: those read live data, and run with
 `CSO_LIVE_TRANSCRIPTS` / `CSO_LIVE_STORE` set (see `Tests/README.md`). It runs the
-JavaScript suites through Node as well; the second line runs just those (171 tests).
+JavaScript suites through Node as well; the second line runs just those (240 tests).
 
 ## Gotchas
 

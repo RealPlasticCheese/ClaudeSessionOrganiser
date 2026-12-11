@@ -11,7 +11,7 @@
 const MSG=Object.freeze({addAllProjects:'addAllProjects',browse:'browse',copySessionPath:'copySessionPath',counts:'counts',findInFiles:'findInFiles',findPr:'findPr',forkSession:'forkSession',forkSessionCopy:'forkSessionCopy',getExchanges:'getExchanges',gitDelete:'gitDelete',gitInventory:'gitInventory',newVsCodeSession:'newVsCodeSession',openDocs:'openDocs',openFileAtLine:'openFileAtLine',openFolder:'openFolder',openScratchpad:'openScratchpad',openStore:'openStore',openStoreFolder:'openStoreFolder',openUrl:'openUrl',openVsCode:'openVsCode',ready:'ready',refresh:'refresh',refreshUsage:'refreshUsage',reloadStore:'reloadStore',removeRoot:'removeRoot',renameSession:'renameSession',revealPath:'revealPath',save:'save',saveFile:'saveFile',saveImage:'saveImage',saveTextFile:'saveTextFile',setRoot:'setRoot',setZoom:'setZoom',snapshot:'snapshot',storeStats:'storeStats'});
 // clipboard, flush and title only reach a page served to a browser, and the bridge
 // there (00-web-bridge.js) takes them before the board's handler below sees them.
-const PUSH=Object.freeze({clipboard:'clipboard',exchanges:'exchanges',findResults:'findResults',flush:'flush',gitDelete:'gitDelete',gitInventory:'gitInventory',imageSaved:'imageSaved',notice:'notice',sessions:'sessions',state:'state',storeStats:'storeStats',title:'title',usage:'usage',zoom:'zoom'});
+const PUSH=Object.freeze({clipboard:'clipboard',exchanges:'exchanges',findResults:'findResults',flush:'flush',gitDelete:'gitDelete',gitInventory:'gitInventory',imageSaved:'imageSaved',live:'live',notice:'notice',sessions:'sessions',state:'state',storeStats:'storeStats',title:'title',usage:'usage',zoom:'zoom'});
 function send(type, extra){
   const msg = Object.assign({type}, extra||{});
   // Keys starting with "_" are runtime caches (parsed timestamps) and never persist.
@@ -61,11 +61,14 @@ if(bridge){
       updateSortUI();
       updateRecentFilterUI();
       updateTypeFilterUI();
+      updateLiveFilterUI();
       applyTheme(); updateThemeUI();
       renderAll(); setStatus();
     } else if(m.type===PUSH.sessions){
       lastDiagnostic = m.payload.diagnostic||null;
       onSessions(m.payload.sessions||[]);
+    } else if(m.type===PUSH.live){
+      onLive(m.payload);
     } else if(m.type===PUSH.notice){
       showNotice(m.payload||{});
     } else if(m.type===PUSH.usage){

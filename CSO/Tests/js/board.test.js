@@ -300,7 +300,9 @@ test('a stamp-only change redraws when it moves a card into or out of the day fi
 test('a stamp-only patch moves the newest/oldest stamp tints without a redraw', () => {
   h.ev(`var renders=0; renderAll=()=>{renders++}; setStatus=()=>{}; store.sortMode='user';`);
   // One drawn "Claude last timestamp" row for card a, recording what the patch sets.
-  h.ev(`var row={dataset:{actSid:'a'}, cls:new Set(), title:'', textContent:''};
+  // Its text sits in a span of its own, after the running-session icon.
+  h.ev(`var text={textContent:''};
+        var row={dataset:{actSid:'a'}, cls:new Set(), title:'', textContent:'', querySelector:sel=>sel==='.act-text' ? text : null};
         row.classList={toggle(c,on){ on ? row.cls.add(c) : row.cls.delete(c); }};
         document.querySelectorAll=sel=>sel.startsWith('.card-activity') ? [row] : [];`);
   const a = S('a', 'A', '2026-01-01T10:00:00Z'), b = S('b', 'B', '2026-01-01T11:00:00Z');
@@ -312,8 +314,9 @@ test('a stamp-only patch moves the newest/oldest stamp tints without a redraw', 
   assert.equal(h.ev('staleActId'), 'b');
   assert.equal(h.ev('freshActId'), 'a');
   assert.deepEqual(h.j('[...row.cls]'), ['fresh']);
-  assert.ok(h.ev('row.title').endsWith('the most recent of the cards showing'));
-  assert.ok(h.ev('row.textContent').startsWith('Claude last timestamp: '));
+  assert.ok(h.ev('row.title').includes('the most recent of the cards showing'));   // then, on a line of its own, that no process holds it
+  assert.ok(h.ev('text.textContent').startsWith('Claude last timestamp: '));
+  assert.equal(h.ev('row.textContent'), '');                                      // the icon beside it is left alone
 });
 
 // ---- B10: Markdown sentinels, esc ----
@@ -4471,4 +4474,276 @@ test('Maintenance offers to review its orphaned cards in the panel', () => {
   h.ctx.document.getElementById = id => { const e = stubEl(); if (id === 'maintBody') Object.defineProperty(e, 'innerHTML', { set(v) { html = v; }, get() { return html; } }); return e; };
   h.ev(`renderMaintenance()`);
   assert.match(html, /<button data-review-orphans [^>]*>Review in panel<\/button>/);
+});
+
+// ---- running sessions: the icon in front of "Claude last timestamp", and the Live filter ----
+// The host reads Claude Code's process files and posts `live`; these drive onLive the way
+// the bridge does.
+function liveBoard() {
+  fresh({ busy: { bucket: 'b0' }, idle: { bucket: 'b0' }, closed: { bucket: 'b0' },
+          item1: { bucket: 'b0', tags: [], description: '', notes: '', hidden: false, deleted: false, nonClaude: true, title: 'Item' } },
+        [S('busy', 'Busy'), S('idle', 'Idle'), S('closed', 'Closed')]);
+  h.ev(`onLive({sessions:[{id:'busy',status:'busy',sinceUtc:'2026-12-11T03:20:00Z'},{id:'idle',status:'idle',sinceUtc:'2026-12-11T02:56:00Z'},{id:'odd',status:'waiting'}]})`);
+}
+const liveRow = id => h.ev(`actRowHtml(sessions.find(s=>s.id==='${id}'))`);
+
+test('a running session wears a spinner while Claude works and a tick while it waits; a closed one wears nothing', () => {
+  liveBoard();
+  assert.equal(h.ev(`liveStateOf('busy')`), 'busy');
+  assert.equal(h.ev(`liveStateOf('idle')`), 'idle');
+  assert.equal(h.ev(`liveStateOf('closed')`), '');
+  assert.equal(h.ev(`liveStateOf('odd')`), '');                                    // a status Claude Code adds later: nothing drawn for it
+  assert.match(liveRow('busy'), /^<div class="card-activity[^"]*" data-act-sid="busy" [^>]*><span class="live-ic" data-live-sid="busy" data-live="busy" title="Claude is working in this session right now — since [^"]+"><svg class="ic live-spin" /);
+  assert.match(liveRow('idle'), /<span class="live-ic" data-live-sid="idle" data-live="idle" title="Open in Claude Code and waiting for you — Claude finished its turn at [^"]+"><svg class="ic" viewBox="0 0 24 24"><circle /);
+  // The slot is there, empty, so the icon can arrive in place when the session starts.
+  assert.match(liveRow('closed'), /<span class="live-ic" data-live-sid="closed" data-live="" title=""><\/span><span class="act-text">Claude last timestamp: /);
+  // An empty slot takes no room to hover, so the row's tooltip says the session is closed.
+  assert.match(liveRow('closed'), /title="Latest recorded activity in the session log — [^"]*\nNot open in Claude Code"/);
+  assert.doesNotMatch(liveRow('busy'), /Not open in Claude Code/);
+  assert.doesNotMatch(liveRow('idle'), /Not open in Claude Code/);
+  // No stamp in the file: the tooltip just doesn't say since when.
+  h.ev(`onLive({sessions:[{id:'busy',status:'busy'}]})`);
+  assert.match(liveRow('busy'), /title="Claude is working in this session right now">/);
+});
+
+test('every spinner starts at the clock\'s point in its turn, so one a render draws again carries on where it was', () => {
+  liveBoard();
+  assert.match(h.ev(`liveIconSvg('busy')`), /style="animation-delay:-\d{1,3}ms"/);
+  assert.equal(h.ev(`LIVE_SPIN_MS`), 1000);
+  const html = require('fs').readFileSync(require('path').join(__dirname, '..', '..', 'wwwroot', 'index.html'), 'utf8');
+  assert.match(html, /\.live-ic svg\.live-spin\{animation:liveSpin 1s linear infinite;\}/);   // the same turn the JS phases against
+  assert.match(html, /prefers-reduced-motion: reduce\)\{ \.live-ic svg\.live-spin\{animation:none;\}/);
+  assert.match(html, /\.live-ic:empty\{display:none;\}/);
+});
+
+test('the age tick and the stamp repaint rewrite only the text, so the icon in front stays', () => {
+  liveBoard();
+  const row = stubEl(), text = stubEl();
+  row.dataset.actSid = 'busy'; row.innerHTML = '<span class="live-ic">SPIN</span>';
+  row.querySelector = sel => (sel === '.act-text' ? text : null);
+  h.ctx.document.querySelectorAll = sel => (sel.startsWith('.card-activity') ? [row] : []);
+  h.ev(`tickAges()`);
+  assert.match(text.textContent, /^Claude last timestamp: /);
+  assert.equal(row.textContent, '');
+  text.textContent = '';
+  h.ev(`paintActRows()`);
+  assert.match(text.textContent, /^Claude last timestamp: /);
+  assert.equal(row.innerHTML, '<span class="live-ic">SPIN</span>');
+});
+
+test('a live update sets every icon in place, leaving an unchanged spinner alone so it doesn\'t restart', () => {
+  liveBoard();
+  const spinning = stubEl(), quiet = stubEl();
+  spinning.dataset.liveSid = 'busy'; spinning.dataset.live = 'busy'; spinning.innerHTML = 'STILL-TURNING';
+  quiet.dataset.liveSid = 'closed'; quiet.dataset.live = '';
+  h.ctx.document.querySelectorAll = sel => (sel.startsWith('.live-ic') ? [spinning, quiet] : []);
+  h.ev(`onLive({sessions:[{id:'busy',status:'busy',sinceUtc:'2026-12-11T03:20:00Z'},{id:'closed',status:'idle'}]})`);
+  assert.equal(spinning.innerHTML, 'STILL-TURNING');
+  assert.equal(quiet.dataset.live, 'idle');
+  assert.match(quiet.innerHTML, /<circle /);
+  assert.match(quiet.title, /^Open in Claude Code and waiting for you/);
+  h.ev(`onLive({sessions:[]})`);                                                  // both closed
+  assert.equal(spinning.innerHTML, '');
+  assert.equal(spinning.dataset.live, '');
+  assert.equal(spinning.title, '');
+});
+
+test('a live update sets the closed note on each timestamp row in place, and takes it off again', () => {
+  liveBoard();
+  const row = stubEl(), ic = stubEl();
+  row.dataset.actSid = 'busy';
+  ic.dataset.liveSid = 'busy'; ic.dataset.live = 'busy'; ic.parentElement = row;
+  h.ctx.document.querySelectorAll = sel => (sel.startsWith('.live-ic') ? [ic] : []);
+  h.ev(`onLive({sessions:[]})`);
+  assert.match(row.title, /^Latest recorded activity in the session log — .*\nNot open in Claude Code$/s);
+  h.ev(`onLive({sessions:[{id:'busy',status:'busy'}]})`);
+  assert.doesNotMatch(row.title, /Not open in Claude Code/);
+});
+
+test('the Live filter shows only the sessions Claude is working in, the ones waiting, or the closed ones; items and gone cards pass none', () => {
+  liveBoard();
+  const passing = () => h.j(`allItems().filter(s=>passesViewFilters(s, cardOf(s.id))).map(s=>s.id).sort()`);
+  assert.deepEqual(passing(), ['busy', 'closed', 'idle', 'item1']);
+  h.ev(`setLiveFilter('busy')`);
+  assert.deepEqual(passing(), ['busy']);
+  h.ev(`setLiveFilter('idle')`);
+  assert.deepEqual(passing(), ['idle']);
+  h.ev(`setLiveFilter('closed')`);
+  assert.deepEqual(passing(), ['closed']);                                        // not the item, which no process could hold
+  h.ev(`setLiveFilter('closed')`);                                                // the lit button again: off
+  assert.deepEqual(h.j('[...liveFilter]'), []);
+  h.ev(`setLiveFilter('busy'); setLiveFilter('')`);                                // or Off
+  assert.deepEqual(h.j('[...liveFilter]'), []);
+  h.ev(`setLiveFilter('waiting')`);                                               // not a button
+  assert.deepEqual(h.j('[...liveFilter]'), []);
+  // A gone card's file is in no watched folder, whatever a process says of its id.
+  assert.equal(h.ev(`liveFilter=new Set(['busy']); inLiveFilter({id:'busy', orphan:true})`), false);
+  assert.equal(h.ev(`liveFilter=new Set(['closed']); inLiveFilter({id:'nobody', orphan:true})`), false);
+  // A session held under a status the board doesn't know is open, so not closed, but neither of the other two.
+  h.ev(`onLive({sessions:[{id:'closed',status:'compacting'}]})`);
+  assert.equal(h.ev(`liveFilter=new Set(['closed']); inLiveFilter(sessions.find(s=>s.id==='closed'))`), false);
+  assert.equal(h.ev(`liveFilterKey(sessions.find(s=>s.id==='closed'))`), '');
+});
+
+test('Clear filters clears the Live filter, and Reapply puts it back and names it', () => {
+  liveBoard();
+  keptBoard();
+  h.ev(`liveFilter=new Set(['busy'])`);
+  assert.equal(h.ev('nonTagFilterActive()'), true);
+  const snap = h.ev('snapshotFilters()');
+  assert.equal(h.ev('describeFilters')(snap), 'Claude working now only');
+  h.ev('applyFilters(null)');
+  assert.deepEqual(h.j('[...liveFilter]'), []);
+  assert.equal(h.ev('anyFilterActive()'), false);
+  h.ev('applyFilters')(snap);
+  assert.deepEqual(h.j('[...liveFilter]'), ['busy']);
+  h.ev(`liveFilter=new Set(['idle'])`);
+  assert.equal(h.ev('describeFilters(snapshotFilters())'), 'waiting for you only');
+  h.ev(`liveFilter=new Set(['closed'])`);
+  const closed = h.ev('snapshotFilters()');
+  assert.equal(h.ev('describeFilters')(closed), 'closed sessions only');
+  h.ev('applyFilters(null)');
+  h.ev('applyFilters')(closed);
+  assert.deepEqual(h.j('[...liveFilter]'), ['closed']);
+});
+
+test('under the Live filter a session starting or finishing redraws the board, but not under a drag: it waits for flushPending', () => {
+  liveBoard();
+  const { drawn } = keptBoard();
+  h.ev(`setLiveFilter('busy')`);
+  assert.deepEqual(ids(drawn()), ['busy']);
+  h.ev(`onLive({sessions:[{id:'busy',status:'idle'},{id:'idle',status:'busy'}]})`);   // one finished, the other started
+  assert.deepEqual(ids(drawn()), ['idle']);
+  h.ev(`dragging=true; onLive({sessions:[{id:'busy',status:'busy'}]})`);
+  assert.deepEqual(ids(drawn()), []);                                             // nothing redrawn under the drag
+  assert.equal(h.ev('liveRedrawOwed'), true);
+  h.ev(`dragging=false; flushPending()`);                                         // the drag ends
+  assert.deepEqual(ids(drawn()), ['busy']);
+  assert.equal(h.ev('liveRedrawOwed'), false);
+  // A change that moves nothing in or out of the filter redraws nothing.
+  h.ev(`onLive({sessions:[{id:'busy',status:'busy',sinceUtc:'2026-12-11T05:00:00Z'},{id:'idle',status:'idle'}]})`);
+  assert.deepEqual(ids(drawn()), []);
+  // Nor does any change with the filter off: the icons are set in place.
+  h.ev(`setLiveFilter('')`); drawn();
+  h.ev(`onLive({sessions:[]})`);
+  assert.deepEqual(ids(drawn()), []);
+});
+
+test('ctrl+click lights several Live buttons at once, and the board shows the cards of any of them', () => {
+  liveBoard();
+  const passing = () => h.j(`allItems().filter(s=>passesViewFilters(s, cardOf(s.id))).map(s=>s.id).sort()`);
+  const lit = () => h.j('[...liveFilter].sort()');
+  const ctrl = '{ctrlKey:true}';
+  h.ev(`setLiveFilter('idle')`);
+  h.ev(`setLiveFilter('closed', ${ctrl})`);                                       // added to the lit one
+  assert.deepEqual(lit(), ['closed', 'idle']);
+  assert.deepEqual(passing(), ['closed', 'idle']);                                 // every session Claude isn't working in; still not the item
+  assert.equal(h.ev('describeFilters(snapshotFilters())'), 'waiting for you or closed sessions only');
+  // Under two lit buttons, a session moving from one to the other moves nothing.
+  const odd = `['odd',{status:'waiting'}]`;                                         // liveBoard's session with a status the board doesn't know
+  assert.equal(h.ev(`liveFilterMoved(liveSessions, new Map([['busy',{status:'busy'}],${odd}]))`), false);   // idle closed: still shown
+  assert.equal(h.ev(`liveFilterMoved(liveSessions, new Map([['busy',{status:'busy'}],['idle',{status:'busy'}],${odd}]))`), true);
+  h.ev(`setLiveFilter('idle', {metaKey:true})`);                                  // taken out again (⌘ counts as ctrl)
+  assert.deepEqual(lit(), ['closed']);
+  h.ev(`setLiveFilter('closed', ${ctrl})`);                                       // the last one out: off
+  assert.deepEqual(lit(), []);
+  assert.deepEqual(passing(), ['busy', 'closed', 'idle', 'item1']);
+  // A plain click picks just that button, whatever was lit.
+  h.ev(`setLiveFilter('busy'); setLiveFilter('idle', ${ctrl}); setLiveFilter('closed')`);
+  assert.deepEqual(lit(), ['closed']);
+  h.ev(`setLiveFilter('busy', ${ctrl}); setLiveFilter('')`);                      // and Off clears the lot
+  assert.deepEqual(lit(), []);
+  // Clear filters and Reapply bring back both.
+  h.ev(`setLiveFilter('idle'); setLiveFilter('closed', ${ctrl})`);
+  const snap = h.ev('snapshotFilters()');
+  h.ev('applyFilters(null)');
+  assert.deepEqual(lit(), []);
+  h.ev('applyFilters')(snap);
+  assert.deepEqual(lit(), ['closed', 'idle']);
+});
+
+test('under the closed filter a session closing joins the board, and one opening leaves it', () => {
+  liveBoard();
+  const { drawn } = keptBoard();
+  h.ev(`setLiveFilter('closed')`);
+  assert.deepEqual(ids(drawn()), ['closed']);
+  h.ev(`onLive({sessions:[{id:'busy',status:'busy'}]})`);                         // idle's panel closed
+  assert.deepEqual(ids(drawn()), ['closed', 'idle']);
+  h.ev(`onLive({sessions:[{id:'busy',status:'busy'},{id:'closed',status:'idle'}]})`);   // and another opened
+  assert.deepEqual(ids(drawn()), ['idle']);
+  // Busy turning idle opens and closes nothing.
+  h.ev(`onLive({sessions:[{id:'busy',status:'idle'},{id:'closed',status:'idle'}]})`);
+  assert.deepEqual(ids(drawn()), []);
+});
+
+test('the Live filter sits after Type: Off and three icon buttons, each named for a screen reader', () => {
+  const html = require('fs').readFileSync(require('path').join(__dirname, '..', '..', 'wwwroot', 'index.html'), 'utf8');
+  const type = html.indexOf('id="typefilter"'), live = html.indexOf('id="livefilter"'), code = html.indexOf('id="codefilterlbl"');
+  assert.ok(type > 0 && type < live && live < code);
+  assert.match(html, /<button class="segbtn" id="liveoff" onclick="setLiveFilter\(''\)"[^>]*>Off<\/button>/);
+  assert.match(html, /<button class="segbtn liveseg" id="livebusy" onclick="setLiveFilter\('busy', event\)"[^>]*aria-label="Claude working"><svg/);
+  assert.match(html, /<button class="segbtn liveseg" id="liveidle" onclick="setLiveFilter\('idle', event\)"[^>]*aria-label="Waiting for you"><svg/);
+  assert.match(html, /<button class="segbtn liveseg" id="liveclosed" onclick="setLiveFilter\('closed', event\)"[^>]*aria-label="Closed"><svg/);
+  const order = ['liveoff', 'livebusy', 'liveidle', 'liveclosed'].map(id => html.indexOf(`id="${id}"`));
+  assert.deepEqual(order, [...order].sort((a, b) => a - b));
+  // Closed is the tick's ring with a slash through it: the same family, saying "nothing here".
+  assert.match(html, /id="liveclosed"[^\n]*<circle cx="12" cy="12" r="10"\/><path d="m9 15 6-6"\/>/);
+  // Each icon is followed by the slot its count is written into.
+  for (const id of ['livebusy', 'liveidle', 'liveclosed'])
+    assert.match(html, new RegExp(`id="${id}"[^\\n]*</svg><span class="live-n"></span></button>`), id);
+});
+
+test('the day buttons count only the cards the Live and Project filters let through', () => {
+  liveBoard();
+  const all = () => h.ev(`dayFilterCounts(dayFilterDefs()).get(null)`);
+  assert.equal(all(), 4);                                                          // busy, idle, closed and the item
+  h.ev(`liveFilter=new Set(['busy'])`);
+  assert.equal(all(), 1);
+  h.ev(`liveFilter=new Set(['idle'])`);
+  assert.equal(all(), 1);
+  h.ev(`liveFilter=new Set(['closed'])`);
+  assert.equal(all(), 1);                                                          // the closed session, not the item
+  twoProjects();
+  assert.equal(all(), 4);                                                          // a1, a2, b1 and the item
+  h.ev(`projectFilter=${JSON.stringify(P2)}`);
+  assert.equal(all(), 2);                                                          // b1, and the item, which belongs to no folder
+});
+
+test('each Live button counts the cards it would show: through every other filter, the day buttons too, but not its own', () => {
+  liveBoard();
+  const live = () => h.j(`dayFilterCounts(dayFilterDefs()).live`);
+  assert.deepEqual(live(), { busy: 1, idle: 1, closed: 1 });                       // the item is none of them
+  h.ev(`liveFilter=new Set(['busy'])`);
+  assert.deepEqual(live(), { busy: 1, idle: 1, closed: 1 });                       // the lit one doesn't narrow the others
+  h.ev(`liveFilter=new Set(); dayFilterKeys=new Set(['d0'])`);                           // every card here was last active long before today
+  assert.deepEqual(live(), { busy: 0, idle: 0, closed: 0 });
+  h.ev(`dayFilterKeys=new Set(['older'])`);
+  assert.deepEqual(live(), { busy: 1, idle: 1, closed: 1 });
+  h.ev(`dayFilterKeys.clear(); tagFilter.set('alpha', true); addCardTag('idle','alpha',false)`);
+  assert.deepEqual(live(), { busy: 0, idle: 1, closed: 0 });
+  h.ev(`tagFilter.clear(); hideCard('busy')`);                                    // off the board, and the Hidden panel isn't showing it
+  assert.deepEqual(live(), { busy: 0, idle: 1, closed: 1 });
+});
+
+test('a session starting or finishing updates the Live buttons\' counts, with the filter off or on', () => {
+  liveBoard();
+  const { els } = keptBoard();
+  const n = {};
+  for (const id of ['livebusy', 'liveidle', 'liveclosed']) {
+    n[id] = stubEl();
+    els[id] = stubEl();
+    els[id].querySelector = sel => (sel === '.live-n' ? n[id] : null);
+  }
+  h.ev(`onLive({sessions:[{id:'busy',status:'busy'},{id:'idle',status:'busy'}]})`);
+  assert.equal(n.livebusy.textContent, '(2)');
+  assert.equal(n.liveidle.textContent, '(0)');
+  assert.equal(n.liveclosed.textContent, '(1)');
+  // The icons are named for a screen reader in aria-label, so the count goes there as well.
+  assert.equal(els.livebusy.getAttribute('aria-label'), 'Claude working (2)');
+  assert.equal(els.liveidle.getAttribute('aria-label'), 'Waiting for you (0)');
+  assert.equal(els.liveclosed.getAttribute('aria-label'), 'Closed (1)');
+  h.ev(`setLiveFilter('busy'); onLive({sessions:[{id:'busy',status:'idle'},{id:'idle',status:'busy'},{id:'closed',status:'idle'}]})`);
+  assert.equal(n.livebusy.textContent, '(1)');
+  assert.equal(n.liveidle.textContent, '(2)');
+  assert.equal(n.liveclosed.textContent, '(0)');
 });

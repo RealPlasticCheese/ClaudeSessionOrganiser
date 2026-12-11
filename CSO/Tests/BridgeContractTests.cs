@@ -157,6 +157,9 @@ public class BridgeContractTests
             ("groups[0].matches[0].spans", "index.html highlightSpans"), ("groups[0].matches[0].timestamp", "index.html find row"),
             ("filesSearched", "index.html:7610"), ("totalMatches", "index.html:7613"), ("capped", "index.html:7613"), ("error", "index.html find panel"));
 
+        Check(new LivePayload([new LiveSession("id", "busy", "2026-01-01T00:00:00.0000000Z")]),
+            ("sessions", "js/05-items-sort-filters.js onLive"), ("sessions[0].id", "js/05-items-sort-filters.js onLive"),
+            ("sessions[0].status", "js/03-store-cards.js liveStateOf"), ("sessions[0].sinceUtc", "js/03-store-cards.js liveIconTitle"));
         Check(new NoticePayload("warn", "t"), ("level", "index.html:3184 showNotice"), ("text", "index.html:3183 showNotice"));
         Check(new UsagePayload("t", "{}"), ("text", "index.html:1160"), ("json", "index.html:1163"));
         Check(new ZoomPayload(1.5), ("factor", "index.html:1167"));

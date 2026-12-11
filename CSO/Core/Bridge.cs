@@ -77,6 +77,7 @@ public static class Push
     public const string GitDelete = "gitDelete";
     public const string GitInventory = "gitInventory";
     public const string ImageSaved = "imageSaved";
+    public const string Live = "live";
     public const string Notice = "notice";
     public const string Sessions = "sessions";
     public const string State = "state";

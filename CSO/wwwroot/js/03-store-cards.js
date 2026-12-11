@@ -296,21 +296,26 @@ function cardChipHtml(c, t, withX){
 // A card that is both takes the oldest tint: "left alone the longest" is the
 // signal worth seeing. A parked card never takes the oldest tint (see
 // computeStaleMarkers).
+// A session no Claude Code process holds wears no icon in front of the row, and an
+// empty slot takes no room to hover, so the row's own tooltip says it's closed.
+const CLOSED_TIP='Not open in Claude Code';
 function actRowParts(s){
   const stale = s.id===staleActId, fresh = !stale && s.id===freshActId;
   const note = stale ? ' — the oldest of the cards showing'
              : fresh ? ' — the most recent of the cards showing' : '';
   return { mark: stale ? 'stale' : fresh ? 'fresh' : '',
-           title: 'Latest recorded activity in the session log — '+fullTimestamp(s.latestActivityUtc)+note,
+           title: 'Latest recorded activity in the session log — '+fullTimestamp(s.latestActivityUtc)+note
+                  +(liveSessions.has(s.id) ? '' : '\n'+CLOSED_TIP),
            text: 'Claude last timestamp: '+formatActivity(s.latestActivityUtc) };
 }
 function actRowHtml(s){
   const p=actRowParts(s);
-  return `<div class="card-activity${p.mark?' '+p.mark:''}" data-act-sid="${esc(s.id)}" title="${esc(p.title)}">${esc(p.text)}</div>`;
+  return `<div class="card-activity${p.mark?' '+p.mark:''}" data-act-sid="${esc(s.id)}" title="${esc(p.title)}">${liveIconHtml(s.id)}<span class="act-text">${esc(p.text)}</span></div>`;
 }
 // The same rows set in place, with no render: a scan that only moved stamps (see
 // applySessions) can still hand the newest stamp to another card. The cards drawn
 // haven't changed then, so recomputing the markers leaves the </> badges as they are.
+// Only the text span is rewritten, so the running-session icon in front of it stays.
 function paintActRows(){
   computeStaleMarkers();
   document.querySelectorAll('.card-activity[data-act-sid]').forEach(el=>{
@@ -318,7 +323,60 @@ function paintActRows(){
     const p=actRowParts(s);
     el.classList.toggle('stale', p.mark==='stale');
     el.classList.toggle('fresh', p.mark==='fresh');
-    el.title=p.title; el.textContent=p.text;
+    el.title=p.title; actTextOf(el).textContent=p.text;
+  });
+}
+// The text part of a "Claude last timestamp" row — the row itself for one drawn
+// before the icon went in front of it.
+function actTextOf(el){ return el.querySelector('.act-text') || el; }
+// ---- running sessions ----
+// In front of "Claude last timestamp", what the session is doing right now, as
+// Claude Code itself says (the host reads its process files — see LiveSessions.cs):
+// a spinner while Claude is working, a tick once its turn is done and the session
+// sits open waiting for you, nothing when no Claude Code process holds it. The
+// transcript can't tell these apart: its stamps stand still through a long tool
+// call, and say nothing about whether the session is still open.
+const LIVE_STATES=['busy','idle'];
+function liveStateOf(id){
+  const l=liveSessions.get(id);
+  return l && LIVE_STATES.includes(l.status) ? l.status : '';
+}
+// One turn of the spinner. Every spinner is started this far into its turn by the
+// clock, so all of them turn in step, and one drawn again by a render (a scan
+// redraws the board every few seconds while a session works) carries on from where
+// the old one was instead of jumping back to the top.
+const LIVE_SPIN_MS=1000;
+function liveIconSvg(state){
+  if(state==='busy') return `<svg class="ic live-spin" viewBox="0 0 24 24" style="animation-delay:-${Date.now()%LIVE_SPIN_MS}ms"><path d="M21 12a9 9 0 1 1-6.219-8.56"/></svg>`;
+  if(state==='idle') return `<svg class="ic" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><path d="m9 12 2 2 4-4"/></svg>`;
+  return '';
+}
+function liveIconTitle(id){
+  const l=liveSessions.get(id), st=liveStateOf(id);
+  const since = l && l.sinceUtc ? fmtIso(l.sinceUtc) : '';
+  if(st==='busy') return 'Claude is working in this session right now'+(since?' — since '+since:'');
+  if(st==='idle') return 'Open in Claude Code and waiting for you — Claude finished its turn'+(since?' at '+since:'');
+  return '';
+}
+// The icon's slot, empty (and collapsed by CSS) when the session isn't running, so
+// paintLiveIcons can fill it in place as sessions start and stop.
+function liveIconHtml(id){
+  const st=liveStateOf(id);
+  return `<span class="live-ic" data-live-sid="${esc(id)}" data-live="${st}" title="${esc(liveIconTitle(id))}">${liveIconSvg(st)}</span>`;
+}
+// Every icon on screen — board, Hidden panel and the maximised card — brought up to
+// date without a render, and the tooltip of the timestamp row it sits in, which says
+// when the session is closed. One whose state hasn't changed keeps its element, so
+// its spinner isn't restarted.
+function paintLiveIcons(){
+  document.querySelectorAll('.live-ic[data-live-sid]').forEach(el=>{
+    const id=el.dataset.liveSid, st=liveStateOf(id);
+    el.title=liveIconTitle(id);
+    const row=el.parentElement, s=row && row.dataset && row.dataset.actSid ? sessions.find(x=>x.id===id) : null;
+    if(s) row.title=actRowParts(s).title;
+    if(el.dataset.live===st) return;
+    el.dataset.live=st;
+    el.innerHTML=liveIconSvg(st);
   });
 }
 // Maximise-this-card button. Blows the card up to fill the window — the only place

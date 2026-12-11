@@ -27,6 +27,11 @@ const EXE = path.join(UNIT, 'bin', 'Debug', 'net10.0-windows', 'SessionOrganiser
 const WORK = path.join(fs.realpathSync.native(os.tmpdir()), 'session-organiser-run');
 const STATE = path.join(WORK, 'state.json');
 const SHOTS = path.join(WORK, 'shots');
+// Where the board reads Claude Code's running-process files (CSO_LIVE_SESSIONS_DIR):
+// empty, so a scratch board never shows the sessions running on this machine. Write
+// a <pid>.json here ({pid, sessionId, status:'busy'|'idle'}, with the pid of a
+// running process) to put a spinner or a tick on a card.
+const LIVE = path.join(WORK, 'live');
 const BOARD = 'https://app.local/index.html';
 const DEFAULT_PORT = 9347;
 // The web board's HTTP port: not the app's own default (47380), so a scratch board
@@ -250,6 +255,8 @@ const commands = {
     if (!fs.existsSync(EXE)) throw new Error(`no build at ${EXE} - run: dotnet build SessionOrganiser.csproj`);
     if (await fetch(`http://127.0.0.1:${port}/json/version`).then(() => true, () => false)) throw new Error(`something already answers on port ${port} - pass --port`);
     fs.mkdirSync(WORK, { recursive: true });
+    fs.rmSync(LIVE, { recursive: true, force: true });
+    fs.mkdirSync(LIVE, { recursive: true });
     let store = flag(args, '--store');
     if (store) {
       store = fs.realpathSync.native(path.resolve(store));
@@ -268,7 +275,7 @@ const commands = {
     if (args.includes('--web')) return launchWeb(args, port, store);
     const child = spawn(EXE, [], {
       detached: true, stdio: 'ignore',
-      env: { ...process.env, CSO_STORE_DIR: store, WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS: `--remote-debugging-port=${port}` },
+      env: { ...process.env, CSO_STORE_DIR: store, CSO_LIVE_SESSIONS_DIR: LIVE, WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS: `--remote-debugging-port=${port}` },
     });
     child.unref();
     fs.writeFileSync(STATE, JSON.stringify({ pid: child.pid, port, store }, null, 2));
@@ -704,7 +711,7 @@ async function launchWeb(args, port, store) {
   const httpPort = +(flag(args, '--http-port') || WEB_PORT);
   const board = `http://127.0.0.1:${httpPort}/`;
   if (await fetch(board).then(() => true, () => false)) throw new Error(`something already answers on port ${httpPort} - pass --http-port`);
-  const server = spawn(EXE, ['--serve', '--port', String(httpPort), '--no-browser'], { detached: true, stdio: 'ignore', env: { ...process.env, CSO_STORE_DIR: store } });
+  const server = spawn(EXE, ['--serve', '--port', String(httpPort), '--no-browser'], { detached: true, stdio: 'ignore', env: { ...process.env, CSO_STORE_DIR: store, CSO_LIVE_SESSIONS_DIR: LIVE } });
   server.unref();
   if (!await waitFor(() => fetch(board).then(r => r.status === 401, () => false), 30000))
     throw new Error(`the server never came up on ${board} (pid ${server.pid})`);

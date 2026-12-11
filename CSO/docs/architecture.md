@@ -69,6 +69,7 @@ dependencies. `Tests\SessionOrganiser.Tests.csproj` references all three.
 | `Core/SessionReader.cs` | Scans the sessions folder; parses each `.jsonl` for title, latest-activity timestamp, and the working directories the conversation happened in (with activity spans). Strictly read-only. |
 | `Core/GitTrees.cs` | Turns those working directories into the git trees they belong to — clone or linked worktree — and credits each session with the branches it *committed on* or *created*, dated off the tree's reflog; reads git's plumbing files directly, and remembers what it finds so a pruned worktree keeps its history. |
 | `Core/SessionSearcher.cs` | Line-by-line plain-text search over transcripts for Find in files. Read-only. |
+| `Core/LiveSessions.cs` | Which sessions are running right now: reads the file Claude Code keeps per running process (`~/.claude/sessions/<pid>.json` — the session it holds and whether Claude is `busy` or `idle`), keeping only those whose process is still running and is the same process (its start time against the file's `procStart`). Read-only, and lenient: Claude Code's folder is undocumented. See [Running sessions](#running-sessions). |
 | `Core/SessionWriter.cs` | The **one** writer to Claude's files: appends a `custom-title` record for renames. |
 | `Core/SessionImages.cs` | The image store: screenshots pasted into a prompt, lifted out of the transcript's base64 and written to `%AppData%\ClaudeSessionOrganiser\Images\<session>\`, named by content hash — and pictures pasted or dropped into a card's summary notes, under the card's id, with any other file dropped there in a hash-named folder under its own name. Written to by the on-demand exchange read and by `saveImage` / `saveFile`, never by the scan. |
 | `Core/Store.cs` | Loads/saves `organiser.json` with atomic writes, backups, snapshots and corruption recovery. |
@@ -208,6 +209,7 @@ camelCase, and a test checks they carry every property the board reads.
 |---|---|---|
 | `state` | `root`, `roots`, `sessions`, `store`, `diagnostic` | Full state on load / folder change. Each session carries `root` and `project` (the folder it was found under and that folder's leaf name); `diagnostic.roots` says per folder whether it exists and how many files matched. |
 | `sessions` | `sessions`, `diagnostic` | Fresh scan results (watcher or manual refresh). |
+| `live` | `sessions` (`id`, `status`, `sinceUtc`) | Every session a running Claude Code process holds: `status` is `busy` (Claude is working) or `idle` (its turn is done, waiting for you), `sinceUtc` when it became so. Sent after every `state`, then whenever it changes. A session not listed isn't running. See [Running sessions](#running-sessions). |
 | `zoom` | `factor` | A native Ctrl+/−/scroll zoom happened; sync the label and persist. |
 | `findResults` | `query`, `groups`, `filesSearched`, `totalMatches`, `capped`?, `error`? | Search results, grouped per session; each match carries `role` and highlight `spans`. `error` replaces results for an invalid regex. |
 | `exchanges` | `id`, `tag`, `found`, `exchanges`, `omitted`, `maxChars` | The conversation tail, newest first. Routed on `tag` by the UI. `omitted` counts the older exchanges that didn't fit in `maxChars`, the ceiling this read had, which the report names when it says so. |
@@ -571,6 +573,47 @@ scroll position survive.
 Scroll positions are cached per bucket (`bucketScroll`) from real scroll events
 and re-applied after render — twice, because an open card's textareas auto-grow
 a frame later and would otherwise clamp the restore.
+
+## Running sessions
+
+The spinner and tick in front of a card's "Claude last timestamp", and the
+toolbar's **Live** filter, come from Claude Code itself rather than the
+transcript. The transcript can't answer "is Claude working in this session right
+now": its activity stamps only move on genuine turns, so they stand still through
+a long tool call or a sub-agent, and they say nothing about whether the session is
+still open. Claude Code keeps one small file per running process in
+`~/.claude/sessions/<pid>.json` (under `CLAUDE_CONFIG_DIR` when that is set) with
+the session it holds, its `status` — `busy` or `idle` — and when that was set.
+
+`LiveSessions.Read` takes each file whose process is still running and is the same
+process — Windows reuses ids, so the process's start time has to match the file's
+`procStart` (a FILETIME, written as a string) — and folds them into one entry per
+session (busy wins when two processes hold one). A process that crashed leaves its
+file behind; that check is what drops it. The folder is undocumented, so a file
+that doesn't parse is skipped (or its last good reading kept, since a read can land
+mid-write), and an unknown `status` passes through for the board to ignore.
+
+`BoardHost` watches the folder (200 ms debounce) and also reads it every 10 s, the
+only way to notice a crashed process. Each read runs off the owning thread, and
+`live` is posted only when the answer differs from the last one sent — and always
+straight after a `state`, since a new page knows nothing yet. `CSO_LIVE_SESSIONS_DIR`
+points it at another folder; the test driver gives every scratch board an empty
+one, so it never shows the sessions running on the machine.
+
+On the board, `onLive` paints the icons in place (`paintLiveIcons`; an icon whose
+state hasn't changed keeps its element, so its spinner isn't restarted, and every
+spinner is started at the wall clock's phase so one rebuilt by a render carries on
+smoothly). Under the Live filter a session starting or finishing moves a card into
+or out of view, so the board is redrawn — but not while it's paused (a drag, an open
+card, a menu): `liveRedrawOwed` holds the redraw for `flushPending`, as a held scan is.
+Any other change redraws just the day-filter bar (`renderDayFilter`), because the Live
+buttons' own counts move with every session. `dayFilterCounts` counts them in its one
+pass over the board, as `.live`: every filter applies to them except Live's own.
+`liveFilterKey` says which button a card answers to: `busy` or `idle` from its status,
+`closed` for a session missing from `liveSessions`, and none for an item, a gone card
+or a status the board doesn't know. A closed session draws no icon, so `actRowParts`
+ends the timestamp row's tooltip with *Not open in Claude Code* instead, and
+`paintLiveIcons` keeps that line in step with each push.
 
 ## The web UI in brief
 
