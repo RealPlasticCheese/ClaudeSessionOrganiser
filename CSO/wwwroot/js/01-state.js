@@ -47,6 +47,9 @@ let taggedFilter=null;           // tri-state checkbox in front of "Tags:": null
 let codeFilter=null;             // tri-state "Code" checkbox: null = off, true = only cards whose session committed somewhere, false = only ones that didn't. Runtime-only, starts off.
 let checklistFilter=null;        // tri-state checklist checkbox: null = off, true = only cards whose summary-notes checklists are all ticked, false = only ones with a box still to tick. Cards without a checklist pass neither. Runtime-only, starts off.
 let parkedFilter=null;           // tri-state parked checkbox: null = off, true = only cards with a parked (yellow) tag, false = only ones without. Runtime-only, starts off.
+let liveFilter=new Set();        // the Live buttons lit: empty = off; 'busy' = cards Claude is working in right now, 'idle' = ones open and waiting for you, 'closed' = sessions no Claude Code process holds. Several lit (ctrl+click) show any of them. Runtime-only, starts off.
+let liveSessions=new Map();      // session id -> {status, sinceUtc} for every session a running Claude Code process holds (PUSH.live). A session not in it isn't running.
+let liveRedrawOwed=false;        // a session started or finished under the Live filter while the board was paused: redraw once it isn't (flushPending)
 let projectFilter='';            // a watched folder's path, or '' for every folder (runtime-only)
 let dayFilterKeys=new Set();     // active quick-filter keys, OR'd (empty = All/off). Runtime-only, defaults off on every open.
 let dayFilterAnchor=null;        // last plainly-clicked filter key — the anchor shift+click ranges from

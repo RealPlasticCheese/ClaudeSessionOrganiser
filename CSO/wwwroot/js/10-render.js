@@ -111,7 +111,7 @@ function insertStamp(el){
 function tickAges(){
   document.querySelectorAll('.card-activity[data-act-sid]').forEach(el=>{
     const s = sessions.find(x => x.id === el.dataset.actSid);
-    if(s && s.latestActivityUtc) el.textContent = 'Claude last timestamp: ' + formatActivity(s.latestActivityUtc);
+    if(s && s.latestActivityUtc) actTextOf(el).textContent = 'Claude last timestamp: ' + formatActivity(s.latestActivityUtc);
   });
   // Recency-band counts drift with the clock (a card ages out of "15m" into "30m"),
   // so refresh the filter labels on the same cadence. Rebuilds only the small buttons.
@@ -128,7 +128,9 @@ function flushRenders(){ if(pendingRender) render(); if(pendingHidden) renderHid
 // title-rename lifecycle, which itself runs while the title editor is focused and
 // must swap the field in/out immediately rather than defer. The panel takes the
 // same flag, for the same reason: a title can be renamed from a card in it.
-function renderAll(force){ renderProjectFilter(); renderDayFilter(); renderTagbar(); (force?renderNow:render)(); renderHidden(force); renderEmptyState(); setStatus(); }
+// A full redraw reads the Live filter afresh, so it settles any redraw a session
+// starting or finishing was owed (see redrawForLive).
+function renderAll(force){ liveRedrawOwed=false; renderProjectFilter(); renderDayFilter(); renderTagbar(); (force?renderNow:render)(); renderHidden(force); renderEmptyState(); setStatus(); }
 
 // Turn a blank board into an explanation. We only speak up when the disk scan
 // genuinely yielded nothing (matchedFiles===0); if files matched but are all
@@ -501,11 +503,11 @@ function hayOf(s){
 }
 function invalidateHay(id){ if(id===undefined) hayCache.clear(); else hayCache.delete(id); }
 // The filters that decide what the board shows, in one place: the tag chips, the
-// day / recency buttons, Recent, Type, Code, Checklist and Parked. passesBoardFilters adds the search
+// day / recency buttons, Recent, Type, Live, Code, Checklist and Parked. passesBoardFilters adds the search
 // box. renderNow, the filter counts, the stale-badge pass, the report and Find in
 // files all ask this, so they can't drift apart. passesNonTagFilters is the same
 // set without the tag bar's own filters — what the tag chips' counts ask.
-function passesNonTagFilters(s){ return inSelectedDay(s) && inRecentOpen(s) && inTypeFilter(s) && inCodeFilter(s) && inChecklistFilter(s) && inParkedFilter(s) && inProjectFilter(s); }
+function passesNonTagFilters(s){ return inSelectedDay(s) && inRecentOpen(s) && inTypeFilter(s) && inLiveFilter(s) && inCodeFilter(s) && inChecklistFilter(s) && inParkedFilter(s) && inProjectFilter(s); }
 function passesViewFilters(s,c){ return passesTagFilter(c) && passesNonTagFilters(s); }
 function passesBoardFilters(s,c,q){ return passesViewFilters(s,c) && match(s,q); }
 function match(s,q){ return !q || textMatches(hayOf(s), q); }

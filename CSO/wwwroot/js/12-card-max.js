@@ -75,7 +75,7 @@ function renderCardMax(){
   if(c.hidden) meta.push(c.hiddenUtc ? 'Hidden: '+esc(formatEdited(c.hiddenUtc)) : 'Hidden');
   if(nonClaude) meta.push(awaiting ? 'Waiting for the new session…' : 'NON-Claude item');
   else if(orphan) meta.push(`<span title="The session file is in no watched folder any more. The card keeps what you wrote on it">Session gone from disk</span>`);
-  else if(s.latestActivityUtc) meta.push('Claude last timestamp: '+esc(formatActivity(s.latestActivityUtc)));
+  else if(s.latestActivityUtc) meta.push(liveIconHtml(s.id)+'Claude last timestamp: '+esc(formatActivity(s.latestActivityUtc)));
   if(!nonClaude && s.usage) meta.push(`<span title="${esc(usageTooltip(s.usage))}">${esc(usageLine(s.usage))}</span>`);
   let h=`<div class="cardmax${maxWordWrap()?'':' nowrap'}">`;
   h+='<div class="cardmax-head"><div class="cardmax-headtext">';

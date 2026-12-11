@@ -113,11 +113,14 @@ function holdScan(list){
   return !planAdoptions(list).pairs.some(([id])=>id===maxId || id===openId);
 }
 function flushPending(){
-  if(!pending) return;
-  if(!paused()){ applySessions(pending); return; }
-  // Let in by holdScan's exception, from an editor's blur. A blur can fire while the
-  // maximised card is part-way through being rebuilt, so it goes in once that's done.
-  if(!holdScan(pending)) setTimeout(()=>{ if(pending && !holdScan(pending)) applySessions(pending); }, 0);
+  if(pending){
+    if(!paused()) applySessions(pending);
+    // Let in by holdScan's exception, from an editor's blur. A blur can fire while the
+    // maximised card is part-way through being rebuilt, so it goes in once that's done.
+    else if(!holdScan(pending)) setTimeout(()=>{ if(pending && !holdScan(pending)) applySessions(pending); }, 0);
+  }
+  // A session started or finished under the Live filter while the board was held.
+  if(liveRedrawOwed && !paused()) redrawForLive();
 }
 
 function manualRefresh(){

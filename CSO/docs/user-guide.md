@@ -56,6 +56,7 @@ app's own data file.
 |---|---|
 | Folders label | The sessions folder being watched — or *N sessions folders* when there are several. Hover for the list; click to manage it: add a folder, add every Claude Code project, remove one, copy a path. |
 | **Clear filters** / **Reapply filters** | Sits straight after the folders label, on the left. Clears every active filter, or brings the last set back — see *Clear filters / Reapply filters* under [Filters](#filters). |
+| **Sort** | The sort mode and the ascending / descending icons, after Clear filters; see [Sorting](#sorting). |
 | **Report** | Opens the [report](#the-report) — every card the current filters show, in one scrollable window, each with the tail of its conversation. |
 | **Branches** | Opens the [branches report](#the-branches-report) — every branch and worktree the cards now on the board have a claim on, grouped by bucket, with tick boxes for hidden-cards-only, for checking against git, for hiding trunk branches and for hiding whatever has already gone from disk, copy buttons at every level, per-row buttons that delete a branch or remove a worktree, and one that copies a git delete script. |
 | **− 100% + ⛶** | Zoom controls; see [Theme and zoom](#theme-and-zoom). |
@@ -64,7 +65,7 @@ app's own data file.
 
 The second row holds the hidden-sessions (👁) button with its count — `(124)` for
 124 hidden cards, or `12 (124)` when the active filters match only 12 of them — **+ bucket**,
-the search box, **Find in files**, **Sort**, the **Recent** and **Type** filters,
+the search box, **Find in files**, the **Recent**, **Type** and **Live** filters,
 the **Code**, checklist and parked checkboxes and the day/recency **Filter** buttons — all covered
 below. The hidden button and the three checkboxes' labels are icons only; hover for a tooltip naming them.
 
@@ -183,6 +184,18 @@ A card in its collapsed (default) state shows:
   (assistant turns or genuine user prompts, not housekeeping records), shown as
   live relative text ("4 minutes ago"), then "Yesterday HH:MM", then a
   day-coded date (`We 20/08 09:15`). Hover for the full timestamp.
+  In front of it, what the session is doing right now:
+  - a **spinner** while Claude is working in it;
+  - a **tick** (✓ in a circle) while it's open in Claude Code and waiting for
+    you, because Claude has finished its turn;
+  - nothing when no Claude Code process has it open. The row's tooltip ends
+    *Not open in Claude Code* then.
+
+  This comes from Claude Code itself, not from the timestamp. The timestamp stands
+  still through a long build, test run or sub-agent, so a session can be busy
+  while its timestamp is minutes old. Hover the icon for when it started working,
+  or when it finished. The [Live filter](#the-live-filter) narrows the board to
+  any of the three: working, waiting or closed.
 - **Tokens** — the session's input (↑) and output (↓) tokens. Hover for the cache
   reads and writes, the number of replies, and the output by model.
 - **Status note** — your one-line description (italic placeholder when empty),
@@ -1268,8 +1281,8 @@ in the [Hidden panel](#hiding-and-deleting-cards).
 
 ## Filters
 
-Eight things can narrow the board: search, tags, the day filter and the Project,
-Recent, Code, checklist and Type filters. **They all combine (AND across features, OR
+Nine things can narrow the board: search, tags, the day filter and the Project,
+Recent, Code, checklist, Type and Live filters. **They all combine (AND across features, OR
 within one — or AND within the tag chips, when their switch says so)** and — apart
 from the Recent and Type filters — reset when the app restarts.
 
@@ -1387,7 +1400,8 @@ Shown only while more than one sessions folder is watched: **All**, then one
 button per folder named after the folder — the Claude Code project. Pick one to
 see just that project's sessions; non-Claude items stay on the board, since they
 belong to no folder. Runtime-only, like the tag filter, and part of what
-**Clear filters** clears and **Reapply filters** brings back.
+**Clear filters** clears and **Reapply filters** brings back. The day-filter
+counts follow it.
 
 ### The Recent filter
 
@@ -1514,13 +1528,67 @@ Two caveats worth knowing:
 - **Find in files** only ever searches Claude transcripts, so the Type filter
   makes no difference to it — non-Claude items have no `.jsonl` to search.
 
+### The Live filter
+
+**Live: Off / ⟳ / ✓ / ⊘**, straight after Type, narrows the board by what each
+session is doing in Claude Code right now. ⟳ and ✓ carry the same icons the cards
+show in front of **Claude last timestamp**:
+
+- **Off** — every card, whatever its session is doing (the default).
+- **⟳** — only the cards **Claude is working in** right now.
+- **✓** — only the cards **open and waiting for you**: Claude has finished its
+  turn.
+- **⊘** — only the **closed** sessions: no Claude Code process has them open.
+  Their cards wear no icon. Closed is what most of the board is, and an icon on
+  every one would only make the spinners and ticks harder to spot. Hover a closed
+  card's **Claude last timestamp** and the tooltip ends *Not open in Claude Code*.
+
+Non-Claude items and cards whose session has gone from disk pass none of the
+three, since no process could hold either. Clicking the lit button again (or
+**Off**) turns the filter off.
+
+**Ctrl+click** a button to add it to the lit ones, or take it out, the same as on
+the day buttons. The board then shows the cards of any lit button: ✓ and ⊘ together
+show every session Claude isn't working in right now. A plain click goes back to
+just the button you clicked.
+
+Each icon carries a count — **⟳ (2)**, **✓ (5)**, **⊘ (28)** — of the cards that button would
+show, as the other filters stand: the day buttons, tags, search and the rest all
+narrow it, but the Live filter itself doesn't, so the unlit button still says what
+clicking it would bring up. The counts move as sessions start and finish, whether
+the filter is on or not.
+
+**✓ doesn't mean the session needs you.** It means a Claude Code panel still has
+the session open and Claude has finished its turn. A panel left open in VS Code
+stays under ✓ until you close it, so a big ✓ count is usually old conversations
+nobody closed. Close a Claude panel and its card leaves ✓ within a few seconds. A
+Claude Code process that crashed leaves its file behind, but the board only counts
+files whose process is still running. Hidden cards aren't counted unless the Hidden
+panel is showing them, the same as on the day buttons.
+
+This filter changes by itself as sessions start and finish. With **⟳** on, a card
+leaves the board when Claude finishes its turn, and another arrives when a session
+starts working. With **⊘** on, a card arrives when you close its Claude panel. That waits while you're in the middle of something: dragging, a
+card open or maximised, a menu or report up. Once you're done, the board catches
+up. For the same reason it isn't kept between runs, unlike Recent and Type: the
+app always opens with Live on **Off**.
+
+It combines with every other filter, applies to the Hidden panel, and the
+day-filter counts follow it.
+
+Where the board gets this from: Claude Code keeps a small file for each session it
+has running, in `%UserProfile%\.claude\sessions\` (or under `CLAUDE_CONFIG_DIR`
+when that's set). That folder isn't documented, so a Claude Code update could
+change it. If it does, the icons stop showing, ⟳ and ✓ empty the board, and ⊘
+shows every session. No card is touched.
+
 ### Clear filters / Reapply filters
 
 One button on the top row, straight after the folders label, with two jobs:
 
 - While anything is filtering, it reads **Clear filters** and clears the
   lot — tag chips, tri-state checkboxes (tagged, Code, checklist and parked), day filter, Recent
-  window, Type filter and search. The chips' **OR / AND** switch stays as it
+  window, Type and Live filters and search. The chips' **OR / AND** switch stays as it
   is: on its own it hides nothing.
 - Once the board is unfiltered, it flips to **Reapply filters** and
   restores the last combination that was active (its tooltip lists exactly
@@ -1612,7 +1680,7 @@ card on the board.*
 
 ## Sorting
 
-**Sort:** orders cards *within each column*:
+**Sort:** on the top row, after **Clear filters**, orders cards *within each column*:
 
 | Mode | Order |
 |---|---|
@@ -1620,8 +1688,10 @@ card on the board.*
 | **Last edited** | When you last touched the card. |
 | **User** | Your manual order — drag cards up/down within a column; a blue line previews the insertion point. The order persists and survives switching modes. |
 
-**Asc/Desc** applies to the two timestamp modes (User mode is always your exact
-order, so the toggle disables).
+The two icons after the dropdown set the direction: ascending (short line on top,
+oldest first) and descending (long line on top, newest first). Hover either for its
+name. They apply to the timestamp modes (User mode is always your exact order, so
+the toggle disables).
 
 ## The report
 

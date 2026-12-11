@@ -112,7 +112,12 @@ input:focus,select:focus,textarea:focus{border-color:var(--info-fg); box-shadow:
 .rowtop, .rowfilter{gap:6px;}
 .rowtop > button, .rowfilter > button, .toolend > button{height:var(--ctl-h); padding:0 8px; font-size:12px; gap:5px; line-height:1;}
 .rowtop > button svg.ic, .rowfilter > button svg.ic, .toolend > button svg.ic{width:14px; height:14px; vertical-align:0;}
-.rowtop input:not([type="checkbox"]), .rowfilter input:not([type="checkbox"]), .rowfilter select{height:var(--ctl-h); padding:0 8px; font-size:12px; line-height:1;}
+.rowtop input:not([type="checkbox"]), .rowfilter input:not([type="checkbox"]), .rowtop select, .rowfilter select{height:var(--ctl-h); padding:0 8px; font-size:12px; line-height:1;}
+/* The Sort dropdown sizes to the mode it shows, not to its longest option, so
+   "User" doesn't carry the width of "Claude timestamp". Its direction icons sit
+   on the compact segment's 18px squares. */
+#sortmode{field-sizing:content;}
+#sortdir svg.ic{width:14px; height:14px; vertical-align:0;}
 /* Icon-only toolbar buttons: square them off so they don't carry label padding. */
 .rowfilter > button.iconbtn, .toolend > button.iconbtn{padding:0 5px;}
 /* Inline labels that sit beside a control ("Sort:", "Recent:", "Filter:", "Theme")
@@ -391,6 +396,23 @@ body.ctrl-link [data-touch]{text-decoration:underline; cursor:pointer;}
    the Claude timestamp would be says so, and the title, with nothing to resume, isn't
    a link. */
 .card-activity.gone{color:var(--warn-fg); font-weight:600;}
+/* What the session is doing, in front of "Claude last timestamp" (liveIconHtml): a
+   spinner while Claude works, a tick while it waits for you, nothing (the slot
+   collapses) when no Claude Code process holds it. Sized by the line's font and
+   drawn in its colour, so it takes the oldest / newest tint with the text. */
+.live-ic{display:inline-flex; align-items:center; margin-right:0.35em; vertical-align:-0.15em;}
+.live-ic:empty{display:none;}
+.live-ic svg.ic{width:1.15em; height:1.15em; vertical-align:0;}
+@keyframes liveSpin{to{transform:rotate(360deg);}}
+.live-ic svg.live-spin{animation:liveSpin 1s linear infinite;}
+/* Still, for anyone who has asked Windows for less motion: the ring alone still
+   reads apart from the tick. */
+@media (prefers-reduced-motion: reduce){ .live-ic svg.live-spin{animation:none;} }
+/* The Live filter's buttons carry those icons rather than words. */
+.segbtn.liveseg{padding:0 6px; display:inline-flex; align-items:center; gap:4px;}
+.segbtn.liveseg .live-n{font-variant-numeric:tabular-nums;}
+.segbtn.liveseg .live-n:empty{display:none;}
+.segbtn.liveseg svg.ic{width:13px; height:13px; vertical-align:0;}
 .card.orphan .card-title:hover{color:inherit; text-decoration:none;}
 /* The status note on a collapsed card, capped at 4 lines with an ellipsis — the
    same cap the summary note has always had, so one long note can't push a card
@@ -491,7 +513,7 @@ svg.ic{width:16px; height:16px; stroke:currentColor; fill:none; stroke-width:2; 
 .pagectl{display:inline-flex; align-items:center; gap:0; height:var(--ctl-h); background:var(--surface2); border:0.5px solid var(--border); border-radius:var(--radius); padding:1px;}
 /* Anchored to the right-hand end of the filter row (same trick as .toolend on the
    row above) so the pager keeps a fixed home instead of sliding about as the
-   controls to its left change width with zoom, search text and sort mode. The
+   controls to its left change width with zoom and search text. The
    day-filter group that follows it in the markup is wide enough to always wrap
    onto its own line, so the auto margin has the whole tail of this line to eat. */
 .rowfilter > .pagectl{margin-left:auto;}
@@ -999,14 +1021,28 @@ button.danger{color:var(--warn-fg); border-color:var(--warn-fg);}
         <svg class="ic" viewBox="0 0 24 24"><polygon points="21 4 3 4 10 12.5 10 19 14 21 14 12.5 21 4"/><line x1="3" y1="21" x2="21" y2="3"/></svg>
         <span id="clearfilterslbl">Reapply filters</span>
       </button>
+      <!-- Sort: the mode dropdown sizes to the mode it shows (#sortmode's
+           field-sizing), and the direction is two icon-only segments, lucide
+           list-sort-ascending and list-sort-descending. -->
+      <span class="ctlgrp">
+        <span class="muted" style="font-size:12px;">Sort:</span>
+        <select id="sortmode" onchange="setSortMode(this.value)" title="Choose how cards are ordered within each column">
+          <option value="claude">Claude timestamp</option>
+          <option value="edited">Last edited</option>
+          <option value="tokens">Tokens (output)</option>
+          <option value="user">User</option>
+        </select>
+        <div id="sortdir" class="segctl compact">
+          <button class="segbtn" id="sortasc" onclick="setSortDir('asc')" title="Ascending (oldest first)" aria-label="Ascending"><svg class="ic" viewBox="0 0 24 24"><path d="M3 19h18"/><path d="M15 12H3"/><path d="M9 5H3"/></svg></button>
+          <button class="segbtn" id="sortdesc" onclick="setSortDir('desc')" title="Descending (newest first)" aria-label="Descending"><svg class="ic" viewBox="0 0 24 24"><path d="M15 12H3"/><path d="M3 5h18"/><path d="M9 19H3"/></svg></button>
+        </div>
+      </span>
       <div class="toolend">
-        <button id="reportbtn" onclick="openReport()" title="Report — read every card the current filters show in one window: status note, tags and, on demand, the last thing Claude said. While the Hidden panel is open, hidden sessions are included too">
+        <button id="reportbtn" aria-label="Report" onclick="openReport()" title="Report — read every card the current filters show in one window: status note, tags and, on demand, the last thing Claude said. While the Hidden panel is open, hidden sessions are included too">
           <svg class="ic" viewBox="0 0 24 24"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="8" y1="13" x2="16" y2="13"/><line x1="8" y1="17" x2="14" y2="17"/></svg>
-          Report
         </button>
-        <button id="branchreportbtn" onclick="openBranchReport()" title="Branches &amp; worktrees — every branch and worktree the cards now on the board have a claim on, grouped by bucket. Follows the current filters, skips collapsed buckets, and takes in hidden sessions while the Hidden panel is open. Copies as a list, or as a git delete script">
+        <button id="branchreportbtn" aria-label="Branches" onclick="openBranchReport()" title="Branches &amp; worktrees — every branch and worktree the cards now on the board have a claim on, grouped by bucket. Follows the current filters, skips collapsed buckets, and takes in hidden sessions while the Hidden panel is open. Copies as a list, or as a git delete script">
           <svg class="ic" viewBox="0 0 24 24"><line x1="6" y1="3" x2="6" y2="15"/><circle cx="18" cy="6" r="3"/><circle cx="6" cy="18" r="3"/><path d="M18 9a9 9 0 0 1-9 9"/></svg>
-          Branches
         </button>
         <div class="zoomctl">
           <button class="zoombtn" onclick="zoomStep(-1)" title="Zoom out (Ctrl and −, or Ctrl + scroll down)">−</button>
@@ -1057,19 +1093,6 @@ button.danger{color:var(--warn-fg); border-color:var(--warn-fg);}
         Find in files
       </button>
       <span class="ctlgrp">
-        <span class="muted" style="font-size:12px;">Sort:</span>
-        <select id="sortmode" onchange="setSortMode(this.value)" title="Choose how cards are ordered within each column">
-          <option value="claude">Claude timestamp</option>
-          <option value="edited">Last edited</option>
-          <option value="tokens">Tokens (output)</option>
-          <option value="user">User</option>
-        </select>
-        <div id="sortdir" class="segctl">
-          <button class="segbtn" id="sortasc" onclick="setSortDir('asc')" title="Ascending (oldest first)">Asc</button>
-          <button class="segbtn" id="sortdesc" onclick="setSortDir('desc')" title="Descending (newest first)">Desc</button>
-        </div>
-      </span>
-      <span class="ctlgrp">
         <span class="muted" style="font-size:12px;">Recent:</span>
         <!-- The two size buttons are numbered and titled by updateRecentFilterUI,
              from the sizes chosen in the ☰ menu's "Recent filter sizes…". -->
@@ -1085,6 +1108,18 @@ button.danger{color:var(--warn-fg); border-color:var(--warn-fg);}
           <button class="segbtn" id="typeall" onclick="setTypeFilter('all')" title="All — both Claude sessions and non-Claude items">All</button>
           <button class="segbtn" id="typeitems" onclick="setTypeFilter('items')" title="Items only — just the non-Claude items you added by hand">I</button>
           <button class="segbtn" id="typesessions" onclick="setTypeFilter('sessions')" title="Sessions only — just the Claude sessions read from the sessions folder">S</button>
+        </div>
+      </span>
+      <!-- The Live filter: the sessions Claude Code has running, by what they're
+           doing. Its buttons wear the icons the cards do in front of "Claude last
+           timestamp" (liveIconSvg), drawn still. Runtime-only; see inLiveFilter. -->
+      <span class="ctlgrp">
+        <span class="muted" style="font-size:12px;">Live:</span>
+        <div id="livefilter" class="segctl" title="Show only the sessions open in Claude Code right now: the ones Claude is working in, or the ones waiting for you. Closed sessions and non-Claude items drop out. Combines with the other filters and search.">
+          <button class="segbtn" id="liveoff" onclick="setLiveFilter('')" title="No Live filter: every card, whatever its session is doing">Off</button>
+          <button class="segbtn liveseg" id="livebusy" onclick="setLiveFilter('busy', event)" title="Only the cards Claude is working in right now (the spinner) — ctrl+click to add or remove" aria-label="Claude working"><svg class="ic" viewBox="0 0 24 24"><path d="M21 12a9 9 0 1 1-6.219-8.56"/></svg><span class="live-n"></span></button>
+          <button class="segbtn liveseg" id="liveidle" onclick="setLiveFilter('idle', event)" title="Only the cards open in Claude Code and waiting for you — Claude has finished its turn (the tick) — ctrl+click to add or remove" aria-label="Waiting for you"><svg class="ic" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><path d="m9 12 2 2 4-4"/></svg><span class="live-n"></span></button>
+          <button class="segbtn liveseg" id="liveclosed" onclick="setLiveFilter('closed', event)" title="Only the sessions no Claude Code process has open — closed, so their cards wear no icon. Not items, nor cards whose session has gone — ctrl+click to add or remove" aria-label="Closed"><svg class="ic" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><path d="m9 15 6-6"/></svg><span class="live-n"></span></button>
         </div>
       </span>
       <span class="ctlgrp" id="projectctl" style="display:none;" title="Show only the sessions from one of the watched folders — one folder per Claude Code project. Non-Claude items always show">

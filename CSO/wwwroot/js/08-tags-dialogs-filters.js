@@ -139,7 +139,7 @@ function cycleParkedFilter(){
 // deleted ones are gone for good, hidden ones count only while the Hidden panel is
 // open on its Hidden view, and cards whose session has gone from disk only while it
 // is open on the Gone view that draws them. Every filter outside the tag bar narrows it too — the search box, the
-// day/recency buttons, Recent, Type, Code, Checklist, Parked and the project — and so do
+// day/recency buttons, Recent, Type, Live, Code, Checklist, Parked and the project — and so do
 // the other chips, read as ticking this one would leave them: a chip counts the
 // cards that would be on the board if it were ticked. So with AND, ticking one
 // chip recounts every other chip as the cards carrying both; with OR, a tick
@@ -178,6 +178,7 @@ function nonTagFilterActive(){
       || dayFilterKeys.size>0
       || !!(store && store.recentOpenFilter)
       || typeFilterMode()!=='all'
+      || liveFilter.size>0
       || !!projectFilter
       || !!(document.getElementById('search').value||'').trim();
 }
@@ -520,12 +521,16 @@ function inSelectedDay(s){
 // (a property, so the entries stay one per button) — the numerator of "All (1/36)".
 // That's a union, not a sum of the selected buttons' counts, since one card can sit
 // in two selected windows at once (15m and Today).
+// The Live buttons' "(N)" comes out of the same pass, as .live ({busy, idle, closed}):
+// the same cards, but counted the other way round — through the day buttons and every
+// other filter except Live's own, so each button says what clicking it would show.
 function dayFilterCounts(defs){
   const q=(document.getElementById('search').value||'').toLowerCase();
   const now=Date.now();
   const counts=new Map(defs.map(d=>[d.key,0]));
   const selected=defs.filter(d=>d.key!==null && dayFilterKeys.has(d.key));
   counts.selected=0;
+  counts.live={busy:0, idle:0, closed:0};
   allItems().concat(goneCardsShown()).forEach(s=>{
     const c=cardOf(s.id);
     if(c.deleted) return;
@@ -536,10 +541,15 @@ function dayFilterCounts(defs){
     if(!inCodeFilter(s)) return;
     if(!inChecklistFilter(s)) return;
     if(!inParkedFilter(s)) return;
+    if(!inProjectFilter(s)) return;
     if(!match(s,q)) return;
     const t=latestStamp(s);
+    const inDays=!selected.length || (!isNaN(t) && selected.some(def=>tsMatches(t, now, def)));
+    const st=liveFilterKey(s);
+    if(st && inDays) counts.live[st]++;
+    if(!inLiveFilter(s)) return;
     defs.forEach(def=>{ if(def.key===null || (!isNaN(t) && tsMatches(t, now, def))) counts.set(def.key, counts.get(def.key)+1); });
-    if(!isNaN(t) && selected.some(def=>tsMatches(t, now, def))) counts.selected++;
+    if(selected.length && inDays) counts.selected++;
   });
   return counts;
 }
@@ -589,6 +599,7 @@ function renderDayFilter(animate=true){
     prevFilterCounts[def.key]=n;
     el.appendChild(b);
   });
+  paintLiveCounts(counts.live);
   updateClearFiltersUI();   // every filter change redraws this bar, so it's the one hook that sees them all
   refreshTagCounts();       // ...and the tag chips' counts follow those same filters
 }
@@ -624,6 +635,7 @@ function snapshotFilters(){
     anchor:dayFilterAnchor,
     recent:(store && store.recentOpenFilter)||0,
     type:typeFilterMode(),
+    live:[...liveFilter],
     project:projectFilter,
     search:document.getElementById('search').value||''
   };
@@ -647,6 +659,7 @@ function applyFilters(snap){
     // A size changed while the board was unfiltered is no longer a button to light.
     if(store) store.recentOpenFilter=recentSizes().includes(snap.recent) ? snap.recent : 0;
     if(store) store.typeFilter=TYPE_FILTERS.includes(snap.type) ? snap.type : 'all';
+    liveFilter=new Set([].concat(snap.live||[]).filter(v=>LIVE_FILTERS.includes(v)));
     projectFilter=sessionRoots.includes(snap.project) ? snap.project : '';
     inp.value=snap.search;
   } else {
@@ -657,12 +670,13 @@ function applyFilters(snap){
     dayFilterAnchor=null;
     if(store) store.recentOpenFilter=0;
     if(store) store.typeFilter='all';
+    liveFilter=new Set();
     projectFilter='';
     inp.value='';
   }
   document.getElementById('searchclear').hidden=!inp.value;
   save();                                    // only recentOpenFilter, typeFilter and tagFilterMode are persisted; the rest are runtime-only
-  updateTaggedFilterUI(); updateCodeFilterUI(); updateChecklistFilterUI(); updateParkedFilterUI(); updateRecentFilterUI(); updateTypeFilterUI(); renderProjectFilter();
+  updateTaggedFilterUI(); updateCodeFilterUI(); updateChecklistFilterUI(); updateParkedFilterUI(); updateRecentFilterUI(); updateTypeFilterUI(); updateLiveFilterUI(); renderProjectFilter();
   renderTagbar(); render(); renderHidden(); renderDayFilter(false);
 }
 // The button itself: clear while filtering, otherwise put the last set back.
@@ -689,6 +703,10 @@ function describeFilters(s){
   if(s.recent)         bits.push('last '+s.recent+' resumed');
   if(s.type==='items')    bits.push('items only');
   if(s.type==='sessions') bits.push('Claude sessions only');
+  // Several lit Live buttons read "waiting for you or closed sessions only".
+  const live=LIVE_FILTERS.filter(v=>[].concat(s.live||[]).includes(v))
+    .map(v=>({busy:'Claude working now', idle:'waiting for you', closed:'closed sessions'})[v]);
+  if(live.length)      bits.push(live.join(' or ')+' only');
   if(s.project)        bits.push('project '+leafOf(s.project));
   if(s.search.trim())  bits.push('search “'+s.search.trim()+'”');
   return bits.join(' · ');

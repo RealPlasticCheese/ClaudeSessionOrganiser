@@ -243,6 +243,13 @@ Copy-Item "$env:APPDATA\ClaudeSessionOrganiser" C:	mp\cso-copy -Recurse
 $env:CSO_STORE_DIR = 'C:	mp\cso-copy'; .\SessionOrganiser.exe
 ```
 
+A second variable, `CSO_LIVE_SESSIONS_DIR`, changes where the app looks for
+Claude Code's running sessions: the files behind the spinner and tick on a card
+and the [Live filter](user-guide.md#the-live-filter). By default that's
+`%UserProfile%\.claude\sessions` (or `sessions` under `CLAUDE_CONFIG_DIR` when that
+is set). The test driver points it at an empty folder, so a scratch board never
+shows the sessions running on your machine.
+
 ## Moving your board to another machine
 
 Copy `%AppData%\ClaudeSessionOrganiser\organiser.json` to the same location on
