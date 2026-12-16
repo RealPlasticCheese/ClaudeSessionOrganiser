@@ -280,7 +280,7 @@ public sealed class BoardHost : IBridgeHost
     Task IBridgeHost.RemoveRoot(Inbound.RemoveRoot m) { SetRoots(_store.Roots.Where(r => !string.Equals(r, m.Path, StringComparison.OrdinalIgnoreCase))); return Done; }
     Task IBridgeHost.AddAllProjects(Inbound.AddAllProjects m) { AddAllProjects(); return Done; }
     Task IBridgeHost.OpenFolder(Inbound.OpenFolder m) { OpenSessionInExplorer(m.Id!); return Done; }
-    Task IBridgeHost.CopySessionPath(Inbound.CopySessionPath m) { CopySessionPath(m.Id!); return Done; }
+    Task IBridgeHost.CopySessionPath(Inbound.CopySessionPath m) { CopySessionPath(m.Id!, m.Prefix); return Done; }
     Task IBridgeHost.OpenVsCode(Inbound.OpenVsCode m) { OpenSessionInVsCode(m.Id!); return Done; }
     Task IBridgeHost.OpenScratchpad(Inbound.OpenScratchpad m) { OpenSessionScratchpad(m.Id!); return Done; }
     Task IBridgeHost.NewVsCodeSession(Inbound.NewVsCodeSession m) { NewSessionInVsCode(); return Done; }
@@ -829,15 +829,20 @@ public sealed class BoardHost : IBridgeHost
     /// search + configured patterns), so it reflects wherever the file actually
     /// lives; if it can't be found we fall back to the conventional
     /// "&lt;root&gt;\&lt;id&gt;.jsonl". The id is validated to keep this consistent
-    /// with the other id-driven handlers.
+    /// with the other id-driven handlers. With a <paramref name="prefix"/> — the
+    /// card's "id - title" — the copy is <c>prefix (path)</c>, and the path is
+    /// quoted when it holds a character a command line would split or act on (see
+    /// <see cref="Shell.QuotePathIfNeeded"/>); the bare path copy stays as it was.
     /// </summary>
-    private void CopySessionPath(string id)
+    private void CopySessionPath(string id, string? prefix = null)
     {
         if (_store.Roots.Count == 0 || !SessionLocator.IsSafeId(id)) return;
 
         var locator = Locator;
         var file = locator.Resolve(id) ?? locator.ConventionalPath(id);
-        _shell.CopyText(file);
+        _shell.CopyText(string.IsNullOrWhiteSpace(prefix)
+            ? file
+            : $"{prefix.Trim()} ({Shell.QuotePathIfNeeded(file)})");
     }
 
     /// <summary>

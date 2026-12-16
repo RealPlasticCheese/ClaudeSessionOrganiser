@@ -81,6 +81,17 @@ public class ShellTests : IDisposable
         Assert.Equal("say 'hi' 2\\ ", Shell.FlattenForCmd("say \"hi\"\n2\\"));
     }
 
+    [Theory]
+    [InlineData(@"C:\Users\you\.claude\projects\C--build\4d9ffa08.jsonl", @"C:\Users\you\.claude\projects\C--build\4d9ffa08.jsonl")]
+    [InlineData(@"C:\Users\Some One\.claude\x.jsonl", "\"C:\\Users\\Some One\\.claude\\x.jsonl\"")]
+    [InlineData(@"C:\R&D\x.jsonl", "\"C:\\R&D\\x.jsonl\"")]
+    [InlineData(@"C:\Users\me (old)\x.jsonl", "\"C:\\Users\\me (old)\\x.jsonl\"")]
+    [InlineData(@"\\server\share\x.jsonl", @"\\server\share\x.jsonl")]
+    public void A_path_is_quoted_only_when_a_command_line_would_need_it(string path, string expected)
+    {
+        Assert.Equal(expected, Shell.QuotePathIfNeeded(path));
+    }
+
     [Fact]
     public void Fork_through_an_exe_keeps_the_prompt_intact_in_the_argument_list()
     {

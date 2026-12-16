@@ -346,7 +346,9 @@ The layout spends the space where it's needed:
   which puts a three-item checklist in the summary notes — see
   [Checklists in the summary notes](#checklists-in-the-summary-notes).
   A non-Claude item has no transcript, so it has no **Pull last exchange**.
-  The three disk actions sit in the [⋯ menu](#the--menu), same as on a card.
+  The three disk actions sit in the [⋯ menu](#the--menu), same as on a card. A
+  non-Claude item has none of them, and Report has its own button here, so its
+  maximised card has no ⋯ button. It keeps the colours it has on the board.
 
 Everything is live: notes save as you type, `F3` / `Ctrl+F3` stamp, `F4` adds a
 checklist box, `F2` renames,
@@ -913,6 +915,7 @@ sit behind one button. The same menu appears on a board card, on a card in the
 | **Copy the .jsonl path** | Copy the full path of the `.jsonl` to the clipboard. |
 | **Copy ID** | Copy the session's **short id** — the first segment of its GUID, `4f2a91c7` out of `4f2a91c7-3b6e-4d0a-9e51-7c8d2b6a0f13`. The menu item shows it, e.g. **Copy ID (4f2a91c7)**. That's the id a [branch row](#branches-and-worktrees) hands you and the id the [search box](#the-search-box) matches on, so it's the form worth pasting into a note or a branch name. |
 | **Copy ID and Title** | The same id with the session's name after it — `4f2a91c7 - Fix sideways thumbnails for phone photos` — for a note or a commit message that has to say *which* session it means to someone reading it later. The id half is still a [link](#session-ids) once pasted into a note. An untitled session copies as the bare id. |
+| **Copy ID, Title and .jsonl path** | The same again with the full path of the `.jsonl` in brackets after it — `4f2a91c7 - Fix sideways thumbnails for phone photos (C:\Users\you\.claude\projects\C--build\4f2a91c7-3b6e-4d0a-9e51-7c8d2b6a0f13.jsonl)` — so whoever reads it can go straight to the transcript. A path with a space (or another character a command line would trip over, such as `&` or a bracket) is wrapped in double quotes: `4f2a91c7 - Fix sideways thumbnails for phone photos ("C:\Users\Some One\.claude\projects\C--build\4f2a91c7-….jsonl")`. |
 | **Fork this session (Claude CLI method)** | Clone the session so the copy can head down a different path while the original keeps its own history. A modal dialog asks for the fork's first prompt (multi-line — `Enter` makes a new line, `Ctrl+Enter` forks, `Esc` cancels), then a terminal window opens running `claude --resume <id> --fork-session`, attached to the fork, in the session's own working directory. With a prompt the fork's card lands on the board within seconds; left empty, the card waits for the first thing typed into the terminal — Claude Code writes a session's `.jsonl` (fork or not) only on its first message. The new card carries the original card's column, tags and notes with a stamped `[dd/MM/yy HH:mm] Forked from '…'` line on top of the summary notes. Needs the Claude CLI — a standalone install on `PATH`, or the copy bundled with the Claude Code VS Code extension (found automatically). |
 | **Fork this session (copy method)** | The same clone, made by copying the session's files on disk instead of running the CLI — no dialog, no terminal, and the fork's card appears immediately. The transcript is copied under a fresh session id (with its internal id references rewritten), along with the session's sidecar folder (subagent transcripts, tool results) and its scratchpad workspace. The new card carries the same inherited details and stamped `Forked from` note as the CLI method; resume the fork from its card whenever you're ready. |
 | **Find all parent/children** | Only offered when the session is part of a **fork family** (it was forked, or forks were made from it). Fills the [search box](#the-search-box) with every family member's short session id joined by `\|` — e.g. `123e4567\|456a1234\|731b7789` — which is an OR search, so the board narrows to exactly the family: this session, its parents and its forks. Edit or × the search box to widen out again. |
@@ -1145,8 +1148,9 @@ row. Hiding or deleting it ends the hold too.
 
 Non-Claude items:
 
-- render visibly different (grey, dashed border) and say **NON-Claude item**
-  where a session card shows its Claude timestamp;
+- render visibly different (grey in the light theme, near-black in the dark one,
+  with a dashed border), maximised as well as on the board, and say
+  **NON-Claude item** where a session card shows its Claude timestamp;
 - have no VS Code / Explorer / scratchpad / copy-path actions;
 - carry a `Convert` button that turns them into a real session (below);
 - support everything else — buckets, tags, notes, hide, rename (F2), sort;

@@ -179,7 +179,7 @@ camelCase, and a test checks they carry every property the board reads.
 | `newVsCodeSession` | — | Dispatch `vscode://anthropic.claude-code/open`. |
 | `openFolder` | `id` | Explorer with the session's file pre-selected. |
 | `openScratchpad` | `id` | Explorer at the session's scratchpad (deepest existing segment). |
-| `copySessionPath` | `id` | Resolve the `.jsonl` path and copy to clipboard. |
+| `copySessionPath` | `id`, `prefix`? | Resolve the `.jsonl` path and copy to clipboard. With `prefix` (the card's `id - title`) the copy is `prefix (path)`, the path in double quotes when it holds whitespace or a character `cmd` needs quoted. |
 | `renameSession` | `id`, `title` | Sanitise + append a `custom-title` record. |
 | `findInFiles` | `query`, `ids`, `matchCase`, `regex`, `wholeWord` | Search those files on a background thread; reply `findResults`. |
 | `openFileAtLine` | `id`, `line`, `col` | Dispatch `vscode://file/<path>:<line>:<col>`. |

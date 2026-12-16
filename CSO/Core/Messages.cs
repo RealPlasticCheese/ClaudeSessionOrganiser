@@ -61,7 +61,10 @@ public abstract record Inbound
         public override bool IsComplete => Id is not null;
     }
 
-    public sealed record CopySessionPath(string? Id) : Inbound
+    /// <summary>Copy the session's .jsonl path. With a <paramref name="Prefix"/> (the
+    /// ⋯ menu's "Copy ID, Title and .jsonl path" sends the card's "id - title") the
+    /// clipboard gets <c>prefix (path)</c>, the path quoted if it needs to be.</summary>
+    public sealed record CopySessionPath(string? Id, string? Prefix = null) : Inbound
     {
         public override bool IsComplete => Id is not null;
     }

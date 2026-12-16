@@ -83,6 +83,20 @@ public static partial class Shell
     }
 
     /// <summary>
+    /// A path wrapped in double quotes when it has to be to survive being pasted on
+    /// a command line: any whitespace, or one of the characters <c>cmd /?</c> lists
+    /// as needing quotes (<c>&amp;()[]{}^=;!'+,`~</c>). Anything else comes back
+    /// as it is, so an ordinary path stays as plain to read as the bare copy.
+    /// </summary>
+    public static string QuotePathIfNeeded(string path)
+    {
+        foreach (var ch in path)
+            if (char.IsWhiteSpace(ch) || "&()[]{}^=;!'+,`~".Contains(ch))
+                return $"\"{path}\"";
+        return path;
+    }
+
+    /// <summary>
     /// <c>vscode://file/&lt;path&gt;:&lt;line&gt;:&lt;col&gt;</c> with every path segment
     /// percent-encoded (spaces, #, ?, &amp;, +, non-ASCII — the root is user-chosen, so
     /// any of them can appear). The drive letter's colon and the separators stay

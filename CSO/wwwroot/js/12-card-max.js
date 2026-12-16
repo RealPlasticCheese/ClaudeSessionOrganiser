@@ -77,7 +77,8 @@ function renderCardMax(){
   else if(orphan) meta.push(`<span title="The session file is in no watched folder any more. The card keeps what you wrote on it">Session gone from disk</span>`);
   else if(s.latestActivityUtc) meta.push(liveIconHtml(s.id)+'Claude last timestamp: '+esc(formatActivity(s.latestActivityUtc)));
   if(!nonClaude && s.usage) meta.push(`<span title="${esc(usageTooltip(s.usage))}">${esc(usageLine(s.usage))}</span>`);
-  let h=`<div class="cardmax${maxWordWrap()?'':' nowrap'}">`;
+  // A non-Claude item keeps the colours it has on the board (see .cardmax.nonclaude).
+  let h=`<div class="cardmax${maxWordWrap()?'':' nowrap'}${nonClaude?' nonclaude':''}${awaiting?' awaiting':''}">`;
   h+='<div class="cardmax-head"><div class="cardmax-headtext">';
   h+=titleRowHtml(s, titleEditId===s.id, nonClaude);
   if(meta.length) h+=`<div class="cardmax-meta">${meta.join(' · ')}</div>`;
@@ -105,7 +106,8 @@ function renderCardMax(){
   h+='</div>';
   h+='</div>';
   // Same ⋯ menu as a board card, minus its Report item — this view carries Report
-  // as a labelled button instead.
+  // as a labelled button instead. That leaves a non-Claude item nothing to put in
+  // it, so it gets no ⋯ button here.
   const menuBtn = cardMenuBtnHtml(s.id, false);
   const vscodeBtn = vscodeBtnHtml(s, nonClaude);
   // Report on just this session: the board's report window, scoped to one card. An

@@ -4302,6 +4302,32 @@ test('the ⋯ menu’s Copy ID item says which id it copies', () => {
   assert.match(m.innerHTML, /data-copy-text="1b28f4c9"[^>]*>.*?Copy ID \(1b28f4c9\)<\/button>/);
 });
 
+test('a ⋯ menu with nothing in it doesn’t open: a non-Claude item’s, without Report', () => {
+  fresh({ item: { ...CARD(''), nonClaude: true, title: 'An item' } });
+  const m = fakeCardMenu();
+  h.ctx.document.getElementById = x => (x === 'cardMenu' ? m : stubEl());
+  h.ev('openCardMenu')('item', fakeAnchor('item'), false);
+  assert.deepEqual([h.ev('cardMenuId'), h.ev('cardMenuKind'), m.innerHTML], [null, null, '']);
+  h.ev('openCardMenu')('item', fakeAnchor('item'), true);               // the board card's, which holds Report
+  assert.equal(h.ev('cardMenuId'), 'item');
+  assert.match(m.innerHTML, /data-report-one="item"/);
+});
+
+test('a non-Claude item’s maximised card wears its board colours and has no ⋯ button', () => {
+  fresh({ item: { ...CARD('n'), nonClaude: true, title: 'An item' } }, [S('s1', 'One')]);
+  const ov = Object.assign(stubEl(), { style: {}, innerHTML: '' });
+  h.ctx.document.getElementById = id => (id === 'cardMaxOverlay' ? ov : stubEl());
+  h.ev(`maxId='item'; renderCardMax();`);
+  assert.match(ov.innerHTML, /^<div class="cardmax nonclaude">/);
+  assert.doesNotMatch(ov.innerHTML, /data-cardmenu=/);
+  h.ev(`store.cards.item.pendingSessionSince='2026-01-01T10:00:00Z'; renderCardMax();`);   // mid-conversion
+  assert.match(ov.innerHTML, /^<div class="cardmax nonclaude awaiting">/);
+  h.ev(`maxId='s1'; renderCardMax();`);                                  // a session keeps both as they were
+  assert.match(ov.innerHTML, /^<div class="cardmax">/);
+  assert.match(ov.innerHTML, /data-cardmenu="s1"/);
+  assert.equal(h.ev(`cardMenuBtnHtml('item')`).includes('data-cardmenu="item"'), true, 'the board card keeps its ⋯');
+});
+
 test('Ctrl held over a session id gives the card it names the sid-hover border, and only then', () => {
   const A = '1b28f4c9-77aa-4d61-9c1b-0f2e33a41b55', B = '8b2b890d-0000-4000-8000-000000000000';
   fresh({}, [S(A, 'A'), S(B, 'B')]);
