@@ -578,7 +578,10 @@ function sidAndTitle(id){
 }
 // `withReport` is off for the maximised card, which carries Report as a labelled
 // button of its own — the same command twice in one view is just noise.
+// A non-Claude item's menu holds nothing but Report (it has no .jsonl, scratchpad
+// or session to fork), so without Report there's no menu, and no button for it.
 function cardMenuBtnHtml(id, withReport=true){
+  if(!withReport && isNonClaude(id)) return '';
   const what = withReport ? 'report on this session, reveal' : 'reveal';
   return `<button data-cardmenu="${esc(id)}" data-cardmenu-report="${withReport?1:0}" title="More — ${what} the .jsonl, open the scratchpad folder, copy the path, fork the session" class="iconbtn-card"><svg class="ic" viewBox="0 0 24 24"><circle cx="5" cy="12" r="1.6"/><circle cx="12" cy="12" r="1.6"/><circle cx="19" cy="12" r="1.6"/></svg></button>`;
 }
@@ -626,6 +629,10 @@ function openCardMenu(id, anchor, withReport){
     // ...and the same id with the session's name after it, for a note or a commit
     // message that has to say which session it means to a reader.
     h+=`<button class="cardmenu-item" data-copy-text="${esc(sidAndTitle(id))}" title="Copy the short session id and the session's title — ${esc(sidAndTitle(id))}">${menuIc('copy')}Copy ID and Title</button>`;
+    // ...and that again with where the transcript lives — "4f2a91c7 - Title (C:\…\<id>.jsonl)".
+    // Only the host knows the path, so it gets the "id - title" half and adds the
+    // path itself, in quotes when the path needs them.
+    h+=`<button class="cardmenu-item" data-copy-path="${esc(id)}" data-copy-prefix="${esc(sidAndTitle(id))}" title="Copy the short session id, the session's title and the full .jsonl path — ${esc(sidAndTitle(id))} (path)">${menuIc('copy')}Copy ID, Title and .jsonl path</button>`;
     h+='<div class="cardmenu-sep"></div>';
     h+=`<button class="cardmenu-item" data-fork="${esc(id)}" title="Clone this session into a new one (claude --fork-session, in a terminal window) so it can head down a different path — this session keeps its own history">${menuIc('fork')}Fork this session (Claude CLI method)</button>`;
     h+=`<button class="cardmenu-item" data-fork-copy="${esc(id)}" title="Clone this session by copying its files on disk — the fork&#39;s card appears immediately and nothing else opens. Resume the fork from its card whenever you&#39;re ready">${menuIc('fork')}Fork this session (copy method)</button>`;
@@ -636,6 +643,8 @@ function openCardMenu(id, anchor, withReport){
       h+=`<button class="cardmenu-item" data-fork-family="${esc(id)}" title="Fill the Search sessions box with this family&#39;s short session ids (${fam.length} sessions, | = OR) so the board shows the whole fork family — this session, its parents and its forks">${menuIc('forkparent')}Find all parent/children</button>`;
     }
   }
+  // An empty menu would still draw its padded frame, a sliver under the button.
+  if(!h){ closeCardMenu(); return; }
   m.innerHTML=h;
   cardMenuId=id;
   if(!positionCardMenu(anchor)) return;   // nothing live to hang it from — closeCardMenu already tidied up

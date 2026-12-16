@@ -329,8 +329,10 @@ body.col-resizing{cursor:col-resize !important;}
 /* Non-Claude item card — theme-aware so it's distinct from the session cards
    while keeping its text readable. Light mode: a mid grey with the (dark-text)
    light palette re-asserted and the muted tones darkened for contrast on the
-   grey. Dark mode (override below): near-black with the light-text dark palette. */
-.card.nonclaude{
+   grey. Dark mode (override below): near-black with the light-text dark palette.
+   The maximised card (.cardmax) wears the same colours, so an item looks like an
+   item at either size. */
+.card.nonclaude,.cardmax.nonclaude{
   background:#c3c3c0; border-style:dashed;
   --surface:#ffffff; --surface2:#eceae3; --surface3:#dedcd4;
   --text:#1a1a18; --text2:#46453f; --text3:#5c5b54;
@@ -338,7 +340,7 @@ body.col-resizing{cursor:col-resize !important;}
   --info-bg:#e6f1fb; --info-fg:#0c447c;
   border-color:var(--border2);
 }
-:root[data-theme="dark"] .card.nonclaude{
+:root[data-theme="dark"] .card.nonclaude,:root[data-theme="dark"] .cardmax.nonclaude{
   background:#0F0F0F;
   --surface:#2b2a27; --surface2:#34332f; --surface3:#3d3c37;
   --text:#f1efe8; --text2:#c9c7be; --text3:#9a988f;
@@ -347,7 +349,7 @@ body.col-resizing{cursor:col-resize !important;}
 }
 /* An item card mid-conversion: still an item, but wearing the New-session blue
    so an in-flight conversion is obvious at a glance across the board. */
-.card.nonclaude.awaiting{border-color:var(--info-fg); border-style:solid;}
+.card.nonclaude.awaiting,.cardmax.nonclaude.awaiting{border-color:var(--info-fg); border-style:solid;}
 .card-awaiting{font-size:10px; color:var(--info-fg); font-weight:600; margin-top:2px;}
 .card.dragging{opacity:0.4;}
 /* A card in the Hidden panel. Same card as on the board — same fields, tags and

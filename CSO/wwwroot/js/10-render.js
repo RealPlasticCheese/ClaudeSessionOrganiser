@@ -782,9 +782,11 @@ function wireSharedCardControls(scope){
   scope.querySelectorAll('[data-scratchpad]').forEach(b=>b.addEventListener('click',ev=>{ev.stopPropagation();send(MSG.openScratchpad,{id:b.getAttribute('data-scratchpad')});}));
   // copy-full-.jsonl-path buttons — the path (recursive search + configured
   // patterns) is only known host-side, so the host resolves it and copies it.
+  // A data-copy-prefix ("id - title") asks for "prefix (path)" instead.
   scope.querySelectorAll('[data-copy-path]').forEach(b=>b.addEventListener('click',ev=>{
     ev.stopPropagation();
-    send(MSG.copySessionPath,{id:b.getAttribute('data-copy-path')});
+    const prefix=b.getAttribute('data-copy-prefix');
+    send(MSG.copySessionPath, prefix ? {id:b.getAttribute('data-copy-path'), prefix} : {id:b.getAttribute('data-copy-path')});
     const old=b.classList.contains('active'); b.classList.add('active');
     setTimeout(()=>{ if(!old) b.classList.remove('active'); }, 600);
   }));

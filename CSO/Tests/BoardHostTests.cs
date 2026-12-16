@@ -627,6 +627,19 @@ public class BoardHostTests
     }
 
     [Fact]
+    public async Task CopySessionPath_with_a_prefix_puts_the_path_in_brackets_after_it()
+    {
+        await using var rig = await HostRig.StartAsync();
+        var id = rig.AddSession("Copied");
+        var path = Path.Combine(rig.Sessions, id + ".jsonl");
+
+        await rig.Send(new { type = Msg.CopySessionPath, id, prefix = "4d9ffa08 - RV resident facility codes" });
+        await rig.Send(new { type = Msg.CopySessionPath, id, prefix = "  " });   // blank: the bare path, as before
+
+        Assert.Equal(new[] { $"4d9ffa08 - RV resident facility codes ({Shell.QuotePathIfNeeded(path)})", path }, rig.Shell.Copied);
+    }
+
+    [Fact]
     public async Task Zoom_and_the_manual_go_to_the_shell_with_the_store_s_theme()
     {
         await using var rig = await HostRig.StartAsync(seed: s => s.Theme = "dark");
