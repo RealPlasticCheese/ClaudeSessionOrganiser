@@ -5,11 +5,15 @@ namespace SessionOrganiser;
 
 /// <summary>One session a running Claude Code process holds, as its process file
 /// says. <paramref name="Status"/> is Claude Code's own word for it: <c>busy</c>
-/// while Claude is working, <c>idle</c> once its turn is done and it waits for
-/// you. Anything else is passed on as it is, and the board shows nothing for it.
+/// while Claude is working, <c>idle</c> once its turn is done, <c>waiting</c>
+/// while Claude is stopped mid-turn until you answer something (a permission
+/// prompt, a question, a dialog). Anything else is passed on as it is; the board
+/// puts it with <c>waiting</c>, so an open session never drops out of sight.
 /// <paramref name="SinceUtc"/> is when that status was set (ISO 8601), when the
-/// file says.</summary>
-public sealed record LiveSession(string Id, string Status, string? SinceUtc);
+/// file says. <paramref name="WaitingFor"/> is what a <c>waiting</c> session is
+/// waiting on, in Claude Code's words (<c>permission prompt</c> is the one seen
+/// so far), when the file says.</summary>
+public sealed record LiveSession(string Id, string Status, string? SinceUtc, string? WaitingFor = null);
 
 /// <summary>
 /// Which sessions are running right now, read from the folder Claude Code keeps
@@ -21,8 +25,8 @@ public sealed record LiveSession(string Id, string Status, string? SinceUtc);
 /// <para>
 /// The folder is Claude Code's own and undocumented, so everything here is
 /// lenient: a file that doesn't parse is skipped, a missing folder is no
-/// sessions, and an unknown status goes through untouched for the board to
-/// ignore. A process that crashed leaves its file behind, so each file's process
+/// sessions, and an unknown status goes through untouched (the board shows it
+/// as needing you). A process that crashed leaves its file behind, so each file's process
 /// must still be running — and, since Windows reuses process ids, be the same
 /// process, which the file's <c>procStart</c> (the process's start time as a
 /// FILETIME) settles.
@@ -56,7 +60,7 @@ public sealed class LiveSessions
     private static readonly long ProcStartTolerance = TimeSpan.FromSeconds(1).Ticks;
 
     /// <summary>What one process file says.</summary>
-    internal sealed record ProcessFile(int Pid, string SessionId, string Status, long? ProcStart, long? StatusUpdatedMs);
+    internal sealed record ProcessFile(int Pid, string SessionId, string Status, long? ProcStart, long? StatusUpdatedMs, string? WaitingFor = null);
 
     private readonly Func<int, long?, bool> _isRunning;
 
@@ -72,9 +76,10 @@ public sealed class LiveSessions
 
     /// <summary>
     /// The sessions running now, one per session id, in id order. Two processes
-    /// on one session (it was resumed twice) read as busy if either is, else the
-    /// newer status. Never throws. Not safe to call from two threads at once —
-    /// the host calls it from one read at a time.
+    /// on one session (it was resumed twice) read as the one that matters most
+    /// (see <see cref="Rank"/>): needs you, then busy, then idle; the newer status
+    /// between two the same. Never throws. Not safe to call from two threads at
+    /// once — the host calls it from one read at a time.
     /// </summary>
     public List<LiveSession> Read(string directory)
     {
@@ -97,13 +102,14 @@ public sealed class LiveSessions
 
                 var since = file.StatusUpdatedMs ?? 0;
                 var live = new LiveSession(file.SessionId, file.Status,
-                    file.StatusUpdatedMs is { } ms ? DateTimeOffset.FromUnixTimeMilliseconds(ms).UtcDateTime.ToString("o") : null);
+                    file.StatusUpdatedMs is { } ms ? DateTimeOffset.FromUnixTimeMilliseconds(ms).UtcDateTime.ToString("o") : null,
+                    file.WaitingFor);
                 if (byId.TryGetValue(file.SessionId, out var had))
                 {
-                    var hadBusy = had.Live.Status == "busy";
-                    var isBusy = live.Status == "busy";
-                    if (hadBusy && !isBusy) continue;
-                    if (hadBusy == isBusy && had.Since >= since) continue;
+                    var hadRank = Rank(had.Live.Status);
+                    var isRank = Rank(live.Status);
+                    if (hadRank > isRank) continue;
+                    if (hadRank == isRank && had.Since >= since) continue;
                 }
                 byId[file.SessionId] = (live, since);
             }
@@ -116,6 +122,18 @@ public sealed class LiveSessions
         foreach (var gone in _lastGood.Keys.Where(k => !seen.Contains(k)).ToList()) _lastGood.Remove(gone);
         return byId.Values.Select(v => v.Live).OrderBy(l => l.Id, StringComparer.Ordinal).ToList();
     }
+
+    /// <summary>How much a status matters when two processes hold one session.
+    /// Anything that isn't <c>busy</c> or <c>idle</c> ranks highest, the way the
+    /// board reads it: <c>waiting</c> means Claude can't go on until you answer,
+    /// and a status this reader doesn't know may mean the same — either way the
+    /// card should say so rather than wear a spinner.</summary>
+    internal static int Rank(string status) => status switch
+    {
+        "idle" => 0,
+        "busy" => 1,
+        _ => 2,
+    };
 
     /// <summary>One process file, or null when it can't be read or isn't the shape
     /// expected: a process id, a session id and a status are the least it must say.</summary>
@@ -144,7 +162,9 @@ public sealed class LiveSessions
         // is a Windows one. WSL's Claude writes "linux:…" ids into its own config
         // folder, but one set up to share this folder must not be read as ours.
         if (Text(root, "pidDomain") is { Length: > 0 } domain && !domain.StartsWith("win32:", StringComparison.OrdinalIgnoreCase)) return null;
-        return new ProcessFile((int)pid, id, status.Trim().ToLowerInvariant(), Long(root, "procStart"), Long(root, "statusUpdatedAt"));
+        var waitingFor = Text(root, "waitingFor")?.Trim();
+        return new ProcessFile((int)pid, id, status.Trim().ToLowerInvariant(), Long(root, "procStart"), Long(root, "statusUpdatedAt"),
+            string.IsNullOrEmpty(waitingFor) ? null : waitingFor);
     }
 
     // Numbers arrive either way: procStart is a FILETIME, too big for a JavaScript

@@ -16,7 +16,7 @@ public class LiveSessionsTests : IDisposable
     public void Dispose() => _dir.Dispose();
 
     /// <summary>A process file the way Claude Code writes one (procStart as a string).</summary>
-    private void Write(int pid, string session, string status, long? statusMs = null, string? procStart = null, string? domain = "win32:host", string? file = null)
+    private void Write(int pid, string session, string status, long? statusMs = null, string? procStart = null, string? domain = "win32:host", string? file = null, string? waitingFor = null)
     {
         var o = new Dictionary<string, object?>
         {
@@ -27,6 +27,7 @@ public class LiveSessionsTests : IDisposable
             ["entrypoint"] = "claude-vscode",
         };
         if (statusMs is not null) o["statusUpdatedAt"] = statusMs;
+        if (waitingFor is not null) o["waitingFor"] = waitingFor;
         if (procStart is not null) o["procStart"] = procStart;
         if (domain is not null) o["pidDomain"] = domain;
         File.WriteAllText(Path.Combine(Folder, (file ?? pid.ToString()) + ".json"), JsonSerializer.Serialize(o));
@@ -78,10 +79,44 @@ public class LiveSessionsTests : IDisposable
     }
 
     [Fact]
-    public void An_unknown_status_passes_through_lower_cased_for_the_board_to_ignore()
+    public void Two_processes_on_one_session_read_as_needing_you_if_either_does()
     {
-        Write(100, "s", "Waiting");
-        Assert.Equal("waiting", Assert.Single(Reader(100).Read(Folder)).Status);
+        // Resumed in two windows, one stopped at a prompt: that one is what the card must say.
+        Write(100, "prompt-and-busy", "busy", statusMs: 9_000);
+        Write(200, "prompt-and-busy", "waiting", statusMs: 1_000, waitingFor: "permission prompt");
+        Write(300, "prompt-and-idle", "waiting", statusMs: 1_000);
+        Write(400, "prompt-and-idle", "idle", statusMs: 9_000);
+        // A status nobody here knows ranks with waiting: better a card that says
+        // "needs you?" than a spinner over a session that is stuck.
+        Write(500, "unknown-and-busy", "busy", statusMs: 9_000);
+        Write(600, "unknown-and-busy", "compacting", statusMs: 1_000);
+
+        var live = Reader(100, 200, 300, 400, 500, 600).Read(Folder).ToDictionary(l => l.Id);
+
+        Assert.Equal(("waiting", "permission prompt"), (live["prompt-and-busy"].Status, live["prompt-and-busy"].WaitingFor));
+        Assert.Equal("waiting", live["prompt-and-idle"].Status);
+        Assert.Equal("compacting", live["unknown-and-busy"].Status);
+    }
+
+    [Fact]
+    public void What_a_waiting_session_waits_on_comes_through_as_written()
+    {
+        Write(100, "prompt", "waiting", waitingFor: "permission prompt");
+        Write(200, "blank", "waiting", waitingFor: "  ");
+        Write(300, "none", "waiting");
+
+        var live = Reader(100, 200, 300).Read(Folder).ToDictionary(l => l.Id);
+
+        Assert.Equal("permission prompt", live["prompt"].WaitingFor);
+        Assert.Null(live["blank"].WaitingFor);
+        Assert.Null(live["none"].WaitingFor);
+    }
+
+    [Fact]
+    public void An_unknown_status_passes_through_lower_cased_for_the_board_to_place()
+    {
+        Write(100, "s", "Compacting");
+        Assert.Equal("compacting", Assert.Single(Reader(100).Read(Folder)).Status);
     }
 
     [Fact]
