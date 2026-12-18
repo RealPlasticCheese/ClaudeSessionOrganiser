@@ -233,9 +233,11 @@ card that's open for editing holds refreshes until it's closed.
 
 **Q: Can this app corrupt my Claude sessions?**
 The only write it ever performs on a session file is appending one
-`custom-title` line when *you* rename — the same record VS Code writes. Every
-other session-file operation is read-only. Your organisation lives in a separate
-file under `%AppData%`.
+`custom-title` line when *you* rename — the same record VS Code writes. The only
+thing that removes one is Maintenance's **Purge hidden sessions**, which you start
+and confirm, which takes only sessions you hid, and which sends them to the
+Recycle Bin rather than deleting them. Every other session-file operation is
+read-only. Your organisation lives in a separate file under `%AppData%`.
 
 **Q: My organiser.json got corrupted / I deleted it by accident.**
 The app self-heals: a corrupt live file is quarantined (not overwritten) and the

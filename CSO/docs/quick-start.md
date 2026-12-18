@@ -111,7 +111,7 @@ its status note, tags and action buttons.*
 
 | What | Where |
 |---|---|
-| Session transcripts (read-only) | The folder you pointed the app at |
+| Session transcripts (read-only, except a rename and Maintenance's purge) | The folder you pointed the app at |
 | Your board, tags, notes | `%AppData%\ClaudeSessionOrganiser\organiser.json` |
 | Automatic backups | `%AppData%\ClaudeSessionOrganiser\Backups\` (20 rolling snapshots + a `.bak` of the last write) |
 

@@ -37,6 +37,16 @@ public sealed record BoardHostOptions
     /// <summary>How often that folder is read whether or not it changed: a process
     /// that crashed leaves its file behind and never writes to it again.</summary>
     public TimeSpan LivePoll { get; init; } = TimeSpan.FromSeconds(10);
+
+    /// <summary>Removes what the maintenance panel's purge sends: the paths to go →
+    /// null when they went, else why not. The Recycle Bin by default (see
+    /// <see cref="RecycleBin.Send"/>); tests delete instead, so nothing lands in the
+    /// machine's Recycle Bin.</summary>
+    public Func<IReadOnlyList<string>, string?> Recycle { get; init; } = RecycleBin.Send;
+
+    /// <summary>Where the purge looks for a session's temp workspace: <c>%TEMP%</c>
+    /// when null, as Claude Code uses.</summary>
+    public string? TempRoot { get; init; }
 }
 
 /// <summary>
@@ -376,6 +386,38 @@ public sealed class BoardHost : IBridgeHost
         var storeFile = _storeFile;
         _ = Task.Run(() => Post(Push.StoreStats, StoreStats.Compute(storeFile)));
         return Done;
+    }
+
+    async Task IBridgeHost.PurgeSessions(Inbound.PurgeSessions m)
+    {
+        // The maintenance panel's purge — the one message that removes a session's
+        // files. The board has picked hidden sessions old enough to go and the person
+        // has confirmed them; SessionPurger checks each again against what is known
+        // here (the card still hidden, the transcript old enough, no process holding
+        // it) and sends the files to the Recycle Bin. The cards' flags and the running
+        // ids are copied off the store on this thread; the checks and the deletes run
+        // on the pool. The answer goes back before the rescan, so the board removes
+        // the cards it no longer needs before the scan shows their sessions gone.
+        var locator = Locator;
+        var days = m.OlderThanDays;
+        var ids = m.Ids!.ToList();
+        var cards = new Dictionary<string, SessionPurger.CardFlags>(StringComparer.Ordinal);
+        foreach (var id in ids)
+            if (id is not null && _store.Cards.TryGetValue(id, out var c))
+                cards[id] = new SessionPurger.CardFlags(c.Hidden, c.Deleted, c.NonClaude);
+        var live = _liveNow.Select(l => l.Id).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        var claudeDir = Path.GetDirectoryName(_options.ProjectsDirectory.TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar)) ?? "";
+        var now = _clock.GetUtcNow().UtcDateTime;
+        var (recycle, tempRoot) = (_options.Recycle, _options.TempRoot);
+
+        var result = await Task.Run(() =>
+        {
+            var (targets, skipped) = SessionPurger.Plan(ids, days, cards, locator, live, claudeDir, now, tempRoot);
+            return SessionPurger.Execute(days, targets, skipped, recycle);
+        });
+        Log.Info("BoardHost.PurgeSessions", $"older than {days} days: {result.Purged.Count} purged, {result.Skipped.Count} skipped, {result.Leftovers.Count} side folders left");
+        Post(Push.PurgeSessions, result);
+        if (result.Purged.Count > 0) DebouncedPush();
     }
     Task IBridgeHost.SaveTextFile(Inbound.SaveTextFile m) { SaveTextFile(m.SuggestedName, m.Text); return Done; }
 

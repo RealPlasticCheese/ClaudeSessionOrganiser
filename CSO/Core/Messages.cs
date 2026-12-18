@@ -41,6 +41,14 @@ public abstract record Inbound
     /// <summary>Measure the store folder for the maintenance panel.</summary>
     public sealed record StoreStats : Inbound;
 
+    /// <summary>The maintenance panel's purge: send these hidden sessions' files to
+    /// the Recycle Bin, each only if it is still hidden, untouched for more than
+    /// <paramref name="OlderThanDays"/> days and not running (see <see cref="SessionPurger"/>).</summary>
+    public sealed record PurgeSessions(List<string?>? Ids, int OlderThanDays = 0) : Inbound
+    {
+        public override bool IsComplete => Ids is not null && OlderThanDays > 0;
+    }
+
     /// <summary>The board's "N sessions / M items" readout for the title bar.</summary>
     public sealed record Counts(string? Text) : Inbound;
 
@@ -225,6 +233,7 @@ public abstract record Inbound
         Msg.ReloadStore => new ReloadStore(),
         Msg.Snapshot => new Snapshot(),
         Msg.StoreStats => new StoreStats(),
+        Msg.PurgeSessions => As<PurgeSessions>(root),
         Msg.Counts => As<Counts>(root),
         Msg.SetRoot => As<SetRoot>(root),
         Msg.RemoveRoot => As<RemoveRoot>(root),

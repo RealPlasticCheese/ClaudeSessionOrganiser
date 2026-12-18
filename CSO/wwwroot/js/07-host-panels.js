@@ -251,6 +251,108 @@ function removeCards(ids, what){
   pushUndo(`${ids.length} ${what} removed`, ()=>snaps.forEach(([id,s])=>restoreCardSnap(id,s)));
   invalidateHay(); save(); renderAll(true); renderMaintenance();
 }
+// ---- purging hidden sessions ----
+// The one clean-up here that reaches past organiser.json: the files of hidden
+// sessions that haven't changed for more than N days go to the Recycle Bin.
+// Claude Code prunes its own transcripts after cleanupPeriodDays; with that set out
+// of reach so nothing is lost by surprise, this is how sessions you have finished
+// with go, and only the ones you hid here. The host's SessionPurger checks each
+// again (still hidden, old enough, not open in Claude Code) before it touches a
+// file. A card that holds something you wrote (notes, a status, tags) stays, under
+// Gone, hidden; the rest are removed from organiser.json once the host says their
+// session went, with a snapshot first and Undo for the cards.
+const PURGE_DAY_CHOICES=[30,60,90,120,180];
+let purgeDays=90;          // the panel's choice; runtime-only, so 90 again on each start
+let purgeBusy=false;       // a purge is out with the host
+let purgeLast=null;        // the host's answer to the last one, for the panel to show
+// Sessions the host has purged that the board's scan still lists. The rescan that
+// drops them is held while this panel is open (pausedBesidesCard), so without this
+// the panel would offer to purge them again. An id leaves the set once a scan
+// without it has been applied, so a session restored from the Recycle Bin counts again.
+const purgedIds=new Set();
+const DAY_MS=86400000;
+// Hidden Claude sessions on disk whose transcript was last written more than `days`
+// days ago, oldest first. Flagged deleted, non-Claude and running ones never qualify.
+function purgeCandidates(days){
+  for(const id of purgedIds) if(!sessionOnDisk(id)) purgedIds.delete(id);   // the scan has caught up
+  const cutoff=Date.now()-days*DAY_MS;
+  return sessions.filter(s=>{
+    const c=store.cards[s.id], t=stamp(s.modifiedUtc);
+    return !!c && c.hidden && !c.deleted && !c.nonClaude && !liveSessions.has(s.id) && !purgedIds.has(s.id) && t>0 && t<cutoff;
+  }).sort((a,b)=>stamp(a.modifiedUtc)-stamp(b.modifiedUtc));
+}
+// Whether a card holds something a person wrote on it, so it outlives its session.
+function cardHoldsWriting(c){
+  return !!c && !!(String(c.notes||'').trim() || String(c.description||'').trim() || (c.tags&&c.tags.length));
+}
+function plural(n, one, many){ return `${n} ${n===1?one:(many||one+'s')}`; }
+async function purgeHiddenSessions(){
+  if(purgeBusy) return;
+  const days=purgeDays, list=purgeCandidates(days);
+  if(!list.length) return;
+  const keep=list.filter(s=>cardHoldsWriting(store.cards[s.id])).length, drop=list.length-keep;
+  const body='Each transcript goes to the Recycle Bin, with the folders Claude Code keeps beside it (subagents, file history, the scratchpad). Restore one from there if you need it back.\n\n'
+    + (keep ? `${plural(keep,'card')} with notes, a status or tags ${keep===1?'stays':'stay'}, under Gone, hidden. ` : '')
+    + (drop ? `${drop===list.length ? (drop===1?'Its card is':`Their ${drop} cards are`) : (drop===1?'The other card is':`The other ${drop} cards are`)} removed from organiser.json: a snapshot goes into the Backups folder first, and Undo brings the ${drop===1?'card':'cards'} back while the toast is up.` : '');
+  if(await askModal({title:`Purge ${plural(list.length,'hidden session')} older than ${days} days?`, body, okLabel:'Purge', danger:true})===null) return;
+  purgeBusy=true; purgeLast=null;
+  flushSave();                     // the host checks "still hidden" against its own copy of the store
+  if(drop) send(MSG.snapshot);
+  send(MSG.purgeSessions,{ids:list.map(s=>s.id), olderThanDays:days});
+  renderMaintenance();
+}
+// The host's answer. Only the sessions it says went lose their card, and only a
+// card with nothing written on it: one it left alone stays hidden, as it was.
+function onPurgeSessions(p){
+  purgeBusy=false;
+  const res=p||{}, purged=res.purged||[], skipped=res.skipped||[], left=res.leftovers||[];
+  purgeLast={days:res.olderThanDays, purged:purged.length, skipped, leftovers:left};
+  purged.forEach(id=>purgedIds.add(id));
+  const drop=purged.filter(id=>store.cards[id] && !cardHoldsWriting(store.cards[id]));
+  const kept=purged.length-drop.length;
+  if(drop.length){
+    const snaps=drop.map(id=>[id, snapCard(id)]);
+    drop.forEach(id=>{ delete store.cards[id]; if(openId===id) openId=null; });
+    pushUndo(`${plural(purged.length,'hidden session')} purged to the Recycle Bin`, ()=>snaps.forEach(([id,s])=>restoreCardSnap(id,s)));
+    invalidateHay(); save(); renderAll(true);
+  }
+  const bits=[`Purged ${plural(purged.length,'hidden session')} to the Recycle Bin`];
+  if(kept) bits.push(`${plural(kept,'card')} with notes kept under Gone, hidden`);
+  if(skipped.length) bits.push(`${plural(skipped.length,'session')} left alone (see Maintenance)`);
+  if(left.length) bits.push(`${plural(left.length,'side folder')} could not be moved`);
+  showNotice({level:(skipped.length||left.length)?'warn':'ok', transient:true, text:bits.join('; ')+'.'});
+  renderMaintenance();
+}
+// The panel's section: the button reads as the sentence, the days picker in it,
+// then what would go, oldest first, and what the last purge left alone and why.
+function purgeSectionHtml(){
+  const list=purgeCandidates(purgeDays);
+  const opts=PURGE_DAY_CHOICES.map(d=>`<option value="${d}"${d===purgeDays?' selected':''}>${d}</option>`).join('');
+  const label=purgeBusy ? 'Purging…' : list.length ? `Purge ${plural(list.length,'hidden session')}` : 'Purge hidden sessions';
+  let h=`<div class="maint-sec"><div class="maint-h">Purge hidden sessions <span class="hint">${list.length}</span></div>`
+    + `<div class="hint" style="margin-top:0;">Hidden sessions whose transcript hasn't changed in more than the days you pick. Purging sends each transcript, and the folders Claude Code keeps beside it, to the Recycle Bin. A card with notes, a status or tags stays, under Gone, hidden; the others are removed (a snapshot is written first). Sessions open in Claude Code, and cards flagged deleted, are left alone.</div>`
+    + `<div class="hint maint-cleanup">Claude Code deletes every session that hasn't changed in 30 days on its own, hidden or not, notes or not. To leave that to this purge instead, add <code>"cleanupPeriodDays": 36500</code> to <code>%UserProfile%\\.claude\\settings.json</code> (Claude Code reads it when a session starts). Don't use <code>0</code>: it doesn't mean "never".</div>`
+    + `<div class="row maint-purge"><button class="danger" data-purge-hidden${list.length&&!purgeBusy?'':' disabled'} title="Send these sessions' files to the Recycle Bin">${label}</button>`
+    + `<span>that are older than</span><select id="maintPurgeDays" aria-label="Days">${opts}</select><span>days</span></div>`;
+  h+= list.length
+    ? `<div class="maint-list">` + list.map(s=>{
+        const age=Math.floor((Date.now()-stamp(s.modifiedUtc))/DAY_MS);
+        const note=`${age} days${cardHoldsWriting(store.cards[s.id])?' · card stays':''}`;
+        return `<div class="maint-row">${maintTitleHtml(s.id)}<span class="hint">${esc(note)}</span>${maintVsCodeBtn(s.id)}</div>`;
+      }).join('') + `</div>`
+    : `<div class="muted" style="font-size:12px; margin-top:6px;">None: no hidden session is older than ${purgeDays} days.</div>`;
+  if(purgeLast){
+    const r=purgeLast;
+    h+=`<div class="hint" style="margin-top:8px;">Last purge (older than ${r.days} days): ${plural(r.purged,'session')} sent to the Recycle Bin`
+      + (r.skipped.length ? `, ${r.skipped.length} left alone:` : '.') + `</div>`;
+    if(r.skipped.length)
+      h+=`<div class="maint-list">` + r.skipped.map(x=>`<div class="maint-row">${maintTitleHtml(x.id)}<span class="hint">${esc(x.reason)}</span></div>`).join('') + `</div>`;
+    if(r.leftovers.length)
+      h+=`<div class="hint" style="margin-top:6px;">These folders stayed where they were — delete them by hand if you want them gone:</div><div class="maint-list mono">`
+        + r.leftovers.map(f=>`<div class="maint-row"><span class="maint-title" title="${esc(f)}">${esc(f)}</span></div>`).join('') + `</div>`;
+  }
+  return h+'</div>';
+}
 function renderMaintenance(){
   const body=document.getElementById('maintBody'); if(!body) return;
   const ids=Object.keys(store.cards), cards=ids.map(id=>store.cards[id]);
@@ -281,6 +383,7 @@ function renderMaintenance(){
       + `</div><div class="row" style="margin-top:8px; gap:8px;"><button data-review-orphans title="Close this and open the Hidden panel on these cards — each one as the full card, notes and all, with Keep as item and Remove on it">Review in panel</button><button class="danger" data-purge-orphans title="Take them all out of organiser.json (a snapshot is written first)">Remove all ${orph.length}</button></div>`
     : `<div class="muted" style="font-size:12px;">None — every card has its session on disk or is a non-Claude item.</div>`;
   h+='</div>';
+  h+=purgeSectionHtml();
   body.innerHTML=h;
   body.querySelectorAll('[data-restore]').forEach(b=>b.onclick=()=>restoreDeleted(b.getAttribute('data-restore')));
   body.querySelectorAll('[data-vscode-row]').forEach(b=>b.onclick=()=>resumeFromMaintenance(b.getAttribute('data-vscode-row')));
@@ -291,6 +394,9 @@ function renderMaintenance(){
   const ro=body.querySelector('[data-review-orphans]'); if(ro) ro.onclick=()=>{ closeMaintenance(); openHiddenView(goneSessions(false).length ? 'gone' : 'gonehidden'); };
   const pd=body.querySelector('[data-purge-deleted]'); if(pd) pd.onclick=()=>purgeCards(deletedCards(),'deleted cards');
   const sn=document.getElementById('maintSnap'); if(sn) sn.onclick=()=>send(MSG.snapshot);
+  const ph=body.querySelector('[data-purge-hidden]'); if(ph) ph.onclick=()=>purgeHiddenSessions();
+  const pdays=document.getElementById('maintPurgeDays');
+  if(pdays) pdays.onchange=()=>{ purgeDays=+pdays.value||90; renderMaintenance(); const again=document.getElementById('maintPurgeDays'); if(again) again.focus(); };
 }
 function toggleAuto(){
   store.autoRefresh = document.getElementById('auto').checked;

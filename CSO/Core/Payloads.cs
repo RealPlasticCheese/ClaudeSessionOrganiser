@@ -71,3 +71,12 @@ public sealed record StoreStatsPayload(
     long StoreBytes, string StorePath,
     int SnapshotCount, long SnapshotBytes, string BackupDirectory,
     int ImageCount, long ImageBytes, long LogBytes);
+
+/// <summary>What the purge did (see <see cref="SessionPurger"/>): the sessions whose
+/// transcripts went to the Recycle Bin, the ones it would not or could not touch
+/// and why, and the side folders of purged sessions that stayed where they were.</summary>
+public sealed record PurgeSessionsPayload(
+    int OlderThanDays, List<string> Purged, List<PurgeSkipped> Skipped, List<string> Leftovers);
+
+/// <summary>A session the purge left alone, and why, in words for the board to show.</summary>
+public sealed record PurgeSkipped(string Id, string Reason);

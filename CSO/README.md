@@ -33,7 +33,9 @@ the viewer works offline).
 - **Read-only session list.** `SessionReader` enumerates `*.jsonl` files in the
   chosen folder, pulls a title (the session's auto-summary, falling back to the
   first user message, then the GUID), and uses the file's last-write time for
-  the "4h / 2d" age. These files are never written to.
+  the "4h / 2d" age. The app writes to them only when you ask: a rename appends a
+  title record, and Maintenance's **Purge hidden sessions** sends hidden sessions
+  older than the days you pick to the Recycle Bin.
 - **Local sidecar.** Your buckets, tags, descriptions, notes and hidden flags
   live in `organiser.json` under
   `%AppData%\ClaudeSessionOrganiser\organiser.json`, keyed by session GUID.
@@ -89,7 +91,8 @@ the viewer works offline).
   worktree exists, so a card keeps its label after `git worktree remove`.
 - **Hide** any session; view and **restore** hidden ones via the "Hidden" button —
   a hidden card keeps every board card's behaviour (notes, tags, editing), plus
-  Restore/Delete.
+  Restore/Delete. **Purge** hidden sessions older than 30–180 days from the
+  Maintenance panel: their files go to the Recycle Bin, and a card with notes stays.
 - **Cards whose session has gone** — pruned by Claude Code, or in a folder you
   don't watch — stay if you'd written on them, and the Hidden panel shows them in
   two more views, **Gone from disk** and **Gone, hidden**. Read them in full, then **Keep as item** to
