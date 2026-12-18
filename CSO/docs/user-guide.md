@@ -186,16 +186,20 @@ A card in its collapsed (default) state shows:
   day-coded date (`We 20/08 09:15`). Hover for the full timestamp.
   In front of it, what the session is doing right now:
   - a **spinner** while Claude is working in it;
-  - a **tick** (✓ in a circle) while it's open in Claude Code and waiting for
-    you, because Claude has finished its turn;
+  - a **tick** (✓ in a circle) while it's open in Claude Code and Claude has
+    finished its turn;
+  - a **speech bubble with a "!"** while Claude is stopped in the middle of its
+    turn until you answer something: a permission prompt, a question or a
+    dialog. Hover it to see what it's waiting on, in Claude Code's words
+    (*Needs you — Claude is waiting for you (permission prompt)*);
   - nothing when no Claude Code process has it open. The row's tooltip ends
     *Not open in Claude Code* then.
 
   This comes from Claude Code itself, not from the timestamp. The timestamp stands
   still through a long build, test run or sub-agent, so a session can be busy
   while its timestamp is minutes old. Hover the icon for when it started working,
-  or when it finished. The [Live filter](#the-live-filter) narrows the board to
-  any of the three: working, waiting or closed.
+  finished, or stopped to wait for you. The [Live filter](#the-live-filter)
+  narrows the board to any of the four: working, finished, needs you or closed.
 - **Tokens** — the session's input (↑) and output (↓) tokens. Hover for the cache
   reads and writes, the number of replies, and the output by model.
 - **Status note** — your one-line description (italic placeholder when empty),
@@ -1534,45 +1538,55 @@ Two caveats worth knowing:
 
 ### The Live filter
 
-**Live: Off / ⟳ / ✓ / ⊘**, straight after Type, narrows the board by what each
-session is doing in Claude Code right now. ⟳ and ✓ carry the same icons the cards
-show in front of **Claude last timestamp**:
+**Live: Off / ⟳ / ✓ / 💬! / ⊘**, straight after Type, narrows the board by what
+each session is doing in Claude Code right now. ⟳, ✓ and the speech bubble carry
+the same icons the cards show in front of **Claude last timestamp**:
 
 - **Off** — every card, whatever its session is doing (the default).
 - **⟳** — only the cards **Claude is working in** right now.
-- **✓** — only the cards **open and waiting for you**: Claude has finished its
-  turn.
+- **✓** — only the cards **open where Claude has finished its turn**.
+- **💬!** (a speech bubble with a "!") — only the cards that **need you**:
+  Claude stopped in the middle of its turn and can't go on until you answer a
+  permission prompt, a question or a dialog. Hover a card's icon to see which.
+  Claude Code calls this state `waiting`. A status Claude Code adds later that
+  the board doesn't know yet goes here too, with a tooltip starting *Needs you?*
+  and naming it. That way an open session can't drop out of every button.
 - **⊘** — only the **closed** sessions: no Claude Code process has them open.
   Their cards wear no icon. Closed is what most of the board is, and an icon on
   every one would only make the spinners and ticks harder to spot. Hover a closed
   card's **Claude last timestamp** and the tooltip ends *Not open in Claude Code*.
 
 Non-Claude items and cards whose session has gone from disk pass none of the
-three, since no process could hold either. Clicking the lit button again (or
+four, since no process could hold either. Clicking the lit button again (or
 **Off**) turns the filter off.
 
 **Ctrl+click** a button to add it to the lit ones, or take it out, the same as on
-the day buttons. The board then shows the cards of any lit button: ✓ and ⊘ together
-show every session Claude isn't working in right now. A plain click goes back to
-just the button you clicked.
+the day buttons. The board then shows the cards of any lit button: ✓, 💬! and ⊘
+together show every session Claude isn't working in right now. A plain click goes
+back to just the button you clicked.
 
-Each icon carries a count — **⟳ (2)**, **✓ (5)**, **⊘ (28)** — of the cards that button would
+Each icon carries a count — **⟳ (2)**, **✓ (5)**, **💬! (1)**, **⊘ (28)** — of the cards that button would
 show, as the other filters stand: the day buttons, tags, search and the rest all
 narrow it, but the Live filter itself doesn't, so the unlit button still says what
 clicking it would bring up. The counts move as sessions start and finish, whether
 the filter is on or not.
 
-**✓ doesn't mean the session needs you.** It means a Claude Code panel still has
-the session open and Claude has finished its turn. A panel left open in VS Code
-stays under ✓ until you close it, so a big ✓ count is usually old conversations
-nobody closed. Close a Claude panel and its card leaves ✓ within a few seconds. A
-Claude Code process that crashed leaves its file behind, but the board only counts
+**✓ doesn't mean the session needs you; 💬! does.** ✓ means a Claude Code panel
+still has the session open and Claude has finished its turn. A panel left open in
+VS Code stays under ✓ until you close it, so a big ✓ count is usually old
+conversations nobody closed. Close a Claude panel and its card leaves ✓ within a
+few seconds. 💬! means Claude is stuck until you answer, so that's the count to
+keep at zero. When two Claude Code windows hold the same session, the card shows
+💬! if either is waiting for you, even while the other is working.
+
+A Claude Code process that crashed leaves its file behind, but the board only counts
 files whose process is still running. Hidden cards aren't counted unless the Hidden
 panel is showing them, the same as on the day buttons.
 
 This filter changes by itself as sessions start and finish. With **⟳** on, a card
 leaves the board when Claude finishes its turn, and another arrives when a session
-starts working. With **⊘** on, a card arrives when you close its Claude panel. That waits while you're in the middle of something: dragging, a
+starts working. With **💬!** on, a card arrives when Claude stops at a prompt and
+leaves once you've answered it. With **⊘** on, a card arrives when you close its Claude panel. That waits while you're in the middle of something: dragging, a
 card open or maximised, a menu or report up. Once you're done, the board catches
 up. For the same reason it isn't kept between runs, unlike Recent and Type: the
 app always opens with Live on **Off**.
@@ -1583,8 +1597,8 @@ day-filter counts follow it.
 Where the board gets this from: Claude Code keeps a small file for each session it
 has running, in `%UserProfile%\.claude\sessions\` (or under `CLAUDE_CONFIG_DIR`
 when that's set). That folder isn't documented, so a Claude Code update could
-change it. If it does, the icons stop showing, ⟳ and ✓ empty the board, and ⊘
-shows every session. No card is touched.
+change it. If it does, the icons stop showing, ⟳, ✓ and 💬! empty the board, and
+⊘ shows every session. No card is touched.
 
 ### Clear filters / Reapply filters
 

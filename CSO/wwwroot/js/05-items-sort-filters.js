@@ -380,15 +380,16 @@ function inTypeFilter(s){
 // ---- the Live filter ----
 // Narrows the board by what each session is doing in Claude Code right now:
 // 'busy' the ones Claude is working in (the cards wearing the spinner), 'idle'
-// the ones open and waiting for you (the tick), 'closed' the ones no Claude Code
-// process holds (no icon). Items and gone cards pass none of them: no process can
-// hold either. Runtime-only, unlike Type and Recent beside it: what it shows
-// changes by itself, so a board that opened on yesterday's "busy" would show
-// something nobody asked for.
-const LIVE_FILTERS=['busy','idle','closed'];
-// The button a card answers to, or '' for none: an item or a gone card, or a
-// session held under a status the board doesn't know (open, so not closed, but
-// neither of the other two).
+// the ones open where Claude has finished its turn (the tick), 'waiting' the ones
+// where Claude is stopped until you answer something (needs you: the bubble with
+// a "!"), 'closed' the ones no Claude Code process holds (no icon). Items and gone
+// cards pass none of them: no process can hold either. Runtime-only, unlike Type
+// and Recent beside it: what it shows changes by itself, so a board that opened on
+// yesterday's "busy" would show something nobody asked for.
+const LIVE_FILTERS=['busy','idle','waiting','closed'];
+// The button a card answers to, or '' for none: an item or a gone card. Every
+// session answers to one — a status the board doesn't know goes with 'waiting'
+// (see liveStateOfEntry), so an open session can't fall between the buttons.
 function liveFilterKey(s){
   if(s.orphan || isNonClaude(s.id)) return '';
   return liveSessions.has(s.id) ? liveStateOf(s.id) : 'closed';
@@ -396,7 +397,7 @@ function liveFilterKey(s){
 function inLiveFilter(s){ return !liveFilter.size || liveFilter.has(liveFilterKey(s)); }
 // Click a button to show just its cards, the only lit one (or Off) to stop
 // filtering. Ctrl+click adds a button to the lit ones or takes it out, as on the
-// day buttons, so ✓ and ⊘ together show every session Claude isn't working in.
+// day buttons, so ✓ and ⊘ together show every session Claude has finished with or closed.
 function setLiveFilter(v, ev){
   if(!LIVE_FILTERS.includes(v)) liveFilter=new Set();
   else if(ev && (ev.ctrlKey || ev.metaKey)){
@@ -407,7 +408,7 @@ function setLiveFilter(v, ev){
   else liveFilter = (liveFilter.size===1 && liveFilter.has(v)) ? new Set() : new Set([v]);
   updateLiveFilterUI(); render(); renderHidden(); renderDayFilter(false);
 }
-const LIVE_BUTTONS=[['livebusy','busy'],['liveidle','idle'],['liveclosed','closed']];
+const LIVE_BUTTONS=[['livebusy','busy'],['liveidle','idle'],['livewaiting','waiting'],['liveclosed','closed']];
 function updateLiveFilterUI(){
   [['liveoff',''], ...LIVE_BUTTONS].forEach(([id,key])=>{
     const b=document.getElementById(id);
@@ -418,7 +419,7 @@ function updateLiveFilterUI(){
 // filters stand. dayFilterCounts counts them alongside the day buttons, and
 // renderDayFilter hands them here. The icons carry their names in aria-label, which
 // a screen reader reads instead of the button's content, so the count goes in it too.
-const LIVE_LABELS={busy:'Claude working', idle:'Waiting for you', closed:'Closed'};
+const LIVE_LABELS={busy:'Claude working', idle:'Finished its turn', waiting:'Needs you', closed:'Closed'};
 function paintLiveCounts(n){
   LIVE_BUTTONS.forEach(([id,key])=>{
     const b=document.getElementById(id); if(!b) return;
@@ -432,15 +433,17 @@ function paintLiveCounts(n){
 // otherwise only the counts move, the Live buttons' own among them.
 function onLive(p){
   const before=liveSessions;
-  liveSessions=new Map(((p && p.sessions)||[]).filter(x=>x && x.id).map(x=>[x.id, {status:x.status, sinceUtc:x.sinceUtc||null}]));
+  liveSessions=new Map(((p && p.sessions)||[]).filter(x=>x && x.id).map(x=>[x.id, {status:x.status, sinceUtc:x.sinceUtc||null, waitingFor:x.waitingFor||null}]));
   paintLiveIcons();
   if(liveFilter.size && liveFilterMoved(before, liveSessions)) redrawForLive();
   else renderDayFilter(false);
 }
 // Does any session now pass the filter where it didn't, or the other way round?
 // Only ids in one map or the other can have moved: one in neither was closed and is.
+// Each is compared by the button it answers to, not its raw status, so a status the
+// board doesn't know moves in and out of 'waiting' like 'waiting' itself.
 function liveFilterMoved(before, after){
-  const state=(m,id)=>{ const l=m.get(id); return l ? l.status : 'closed'; };
+  const state=(m,id)=>m.has(id) ? liveStateOfEntry(m.get(id)) : 'closed';
   for(const id of new Set([...before.keys(), ...after.keys()]))
     if(liveFilter.has(state(before,id))!==liveFilter.has(state(after,id))) return true;
   return false;

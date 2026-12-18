@@ -521,7 +521,7 @@ function inSelectedDay(s){
 // (a property, so the entries stay one per button) — the numerator of "All (1/36)".
 // That's a union, not a sum of the selected buttons' counts, since one card can sit
 // in two selected windows at once (15m and Today).
-// The Live buttons' "(N)" comes out of the same pass, as .live ({busy, idle, closed}):
+// The Live buttons' "(N)" comes out of the same pass, as .live ({busy, idle, waiting, closed}):
 // the same cards, but counted the other way round — through the day buttons and every
 // other filter except Live's own, so each button says what clicking it would show.
 function dayFilterCounts(defs){
@@ -530,7 +530,7 @@ function dayFilterCounts(defs){
   const counts=new Map(defs.map(d=>[d.key,0]));
   const selected=defs.filter(d=>d.key!==null && dayFilterKeys.has(d.key));
   counts.selected=0;
-  counts.live={busy:0, idle:0, closed:0};
+  counts.live={busy:0, idle:0, waiting:0, closed:0};
   allItems().concat(goneCardsShown()).forEach(s=>{
     const c=cardOf(s.id);
     if(c.deleted) return;
@@ -703,9 +703,9 @@ function describeFilters(s){
   if(s.recent)         bits.push('last '+s.recent+' resumed');
   if(s.type==='items')    bits.push('items only');
   if(s.type==='sessions') bits.push('Claude sessions only');
-  // Several lit Live buttons read "waiting for you or closed sessions only".
+  // Several lit Live buttons read "needs you or closed sessions only".
   const live=LIVE_FILTERS.filter(v=>[].concat(s.live||[]).includes(v))
-    .map(v=>({busy:'Claude working now', idle:'waiting for you', closed:'closed sessions'})[v]);
+    .map(v=>({busy:'Claude working now', idle:'turn finished', waiting:'needs you', closed:'closed sessions'})[v]);
   if(live.length)      bits.push(live.join(' or ')+' only');
   if(s.project)        bits.push('project '+leafOf(s.project));
   if(s.search.trim())  bits.push('search “'+s.search.trim()+'”');

@@ -333,14 +333,20 @@ function actTextOf(el){ return el.querySelector('.act-text') || el; }
 // In front of "Claude last timestamp", what the session is doing right now, as
 // Claude Code itself says (the host reads its process files — see LiveSessions.cs):
 // a spinner while Claude is working, a tick once its turn is done and the session
-// sits open waiting for you, nothing when no Claude Code process holds it. The
-// transcript can't tell these apart: its stamps stand still through a long tool
-// call, and say nothing about whether the session is still open.
-const LIVE_STATES=['busy','idle'];
-function liveStateOf(id){
-  const l=liveSessions.get(id);
-  return l && LIVE_STATES.includes(l.status) ? l.status : '';
+// sits open, a speech bubble with a "!" while Claude is stopped until you answer
+// (a permission prompt, a question, a dialog: Claude Code's "waiting"), nothing
+// when no Claude Code process holds it. The transcript can't tell these apart: its
+// stamps stand still through a long tool call, and say nothing about whether the
+// session is still open.
+// A status the board doesn't know is put with 'waiting', not dropped: the session is
+// open, and a card wrongly saying "needs you" costs less than one that vanishes from
+// every Live button (which is how 'waiting' itself went unseen until it had a button).
+const LIVE_STATES=['busy','idle','waiting'];
+function liveStateOfEntry(l){
+  if(!l) return '';
+  return LIVE_STATES.includes(l.status) ? l.status : 'waiting';
 }
+function liveStateOf(id){ return liveStateOfEntry(liveSessions.get(id)); }
 // One turn of the spinner. Every spinner is started this far into its turn by the
 // clock, so all of them turn in step, and one drawn again by a render (a scan
 // redraws the board every few seconds while a session works) carries on from where
@@ -349,13 +355,19 @@ const LIVE_SPIN_MS=1000;
 function liveIconSvg(state){
   if(state==='busy') return `<svg class="ic live-spin" viewBox="0 0 24 24" style="animation-delay:-${Date.now()%LIVE_SPIN_MS}ms"><path d="M21 12a9 9 0 1 1-6.219-8.56"/></svg>`;
   if(state==='idle') return `<svg class="ic" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><path d="m9 12 2 2 4-4"/></svg>`;
+  if(state==='waiting') return `<svg class="ic" viewBox="0 0 24 24"><path d="M7.9 20A9 9 0 1 0 4 16.1L2 22Z"/><path d="M12 8v4"/><path d="M12 16h.01"/></svg>`;
   return '';
 }
+// A waiting session's tooltip says what it waits on in Claude Code's own words
+// ("permission prompt"), as they come: there's no list of them to translate from.
 function liveIconTitle(id){
   const l=liveSessions.get(id), st=liveStateOf(id);
   const since = l && l.sinceUtc ? fmtIso(l.sinceUtc) : '';
   if(st==='busy') return 'Claude is working in this session right now'+(since?' — since '+since:'');
-  if(st==='idle') return 'Open in Claude Code and waiting for you — Claude finished its turn'+(since?' at '+since:'');
+  if(st==='idle') return 'Open in Claude Code — Claude finished its turn'+(since?' at '+since:'');
+  if(st==='waiting' && l.status!=='waiting')
+    return `Needs you? Claude Code says this session is “${l.status}”, which this board doesn't know yet`+(since?' — since '+since:'');
+  if(st==='waiting') return 'Needs you — Claude is waiting for you'+(l.waitingFor?' ('+l.waitingFor+')':'')+(since?' — since '+since:'');
   return '';
 }
 // The icon's slot, empty (and collapsed by CSS) when the session isn't running, so
