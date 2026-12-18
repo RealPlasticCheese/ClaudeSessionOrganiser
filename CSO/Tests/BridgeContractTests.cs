@@ -171,6 +171,10 @@ public class BridgeContractTests
             ("snapshotCount", "index.html renderMaintenance"), ("snapshotBytes", "index.html renderMaintenance"),
             ("backupDirectory", "index.html renderMaintenance"), ("imageCount", "index.html renderMaintenance"),
             ("imageBytes", "index.html renderMaintenance"), ("logBytes", "index.html renderMaintenance"));
+        Check(new PurgeSessionsPayload(90, ["a"], [new PurgeSkipped("b", "why")], [@"C:\x"]),
+            ("olderThanDays", "js/07-host-panels.js onPurgeSessions"), ("purged", "js/07-host-panels.js onPurgeSessions"),
+            ("skipped", "js/07-host-panels.js onPurgeSessions"), ("skipped[0].id", "js/07-host-panels.js purgeSectionHtml"),
+            ("skipped[0].reason", "js/07-host-panels.js purgeSectionHtml"), ("leftovers", "js/07-host-panels.js onPurgeSessions"));
         Check(new GitInventoryPayload(
             [
                 new() { Root = @"C:\r", Ok = true, Branches = ["main"], Worktrees = [new() { Path = @"C:\w", Branch = "b" }] },

@@ -49,6 +49,7 @@ public class BridgeRouterTests
         public Task ReloadStore(Inbound.ReloadStore m) => Note(m);
         public Task Snapshot(Inbound.Snapshot m) => Note(m);
         public Task StoreStats(Inbound.StoreStats m) => Note(m);
+        public Task PurgeSessions(Inbound.PurgeSessions m) => Note(m);
         public Task SaveTextFile(Inbound.SaveTextFile m) => Note(m);
         public Task SaveImage(Inbound.SaveImage m) => Note(m);
         public Task SaveFile(Inbound.SaveFile m) => Note(m);
@@ -73,6 +74,7 @@ public class BridgeRouterTests
         [Msg.ReloadStore] = """{"type":"reloadStore"}""",
         [Msg.Snapshot] = """{"type":"snapshot"}""",
         [Msg.StoreStats] = """{"type":"storeStats"}""",
+        [Msg.PurgeSessions] = """{"type":"purgeSessions","ids":["a","b"],"olderThanDays":90}""",
         [Msg.Counts] = """{"type":"counts","text":"3 sessions / 1 item"}""",
         [Msg.SetRoot] = """{"type":"setRoot","path":"C:\\x"}""",
         [Msg.RemoveRoot] = """{"type":"removeRoot","path":"C:\\x"}""",
@@ -123,6 +125,12 @@ public class BridgeRouterTests
         Assert.Equal((1, null, false), (bare.Count, bare.Tag, bare.OneSession));   // a report section: one exchange, no tag, the low ceiling
         var one = Assert.IsType<Inbound.GetExchanges>(Inbound.Parse("""{"type":"getExchanges","id":"abc","count":0,"oneSession":true}"""));
         Assert.True(one.OneSession);
+
+        var purge = Assert.IsType<Inbound.PurgeSessions>(Inbound.Parse(Samples[Msg.PurgeSessions]));
+        Assert.Equal(new[] { "a", "b" }, purge.Ids);
+        Assert.Equal(90, purge.OlderThanDays);
+        Assert.Null(Inbound.Parse("""{"type":"purgeSessions","ids":["a"]}"""));          // no days: refused, never "0 days"
+        Assert.Null(Inbound.Parse("""{"type":"purgeSessions","olderThanDays":90}"""));    // no ids
 
         var at = Assert.IsType<Inbound.OpenFileAtLine>(Inbound.Parse("""{"type":"openFileAtLine","id":"abc"}"""));
         Assert.Equal((1, 1), (at.Line, at.Col));

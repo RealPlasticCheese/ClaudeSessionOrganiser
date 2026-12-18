@@ -40,6 +40,7 @@ public interface IBridgeHost
     Task ReloadStore(Inbound.ReloadStore m);
     Task Snapshot(Inbound.Snapshot m);
     Task StoreStats(Inbound.StoreStats m);
+    Task PurgeSessions(Inbound.PurgeSessions m);
     Task SaveTextFile(Inbound.SaveTextFile m);
     Task SaveImage(Inbound.SaveImage m);
     Task SaveFile(Inbound.SaveFile m);
@@ -103,6 +104,7 @@ public static class BridgeRouter
         Inbound.ReloadStore m => host.ReloadStore(m),
         Inbound.Snapshot m => host.Snapshot(m),
         Inbound.StoreStats m => host.StoreStats(m),
+        Inbound.PurgeSessions m => host.PurgeSessions(m),
         Inbound.SaveTextFile m => host.SaveTextFile(m),
         Inbound.SaveImage m => host.SaveImage(m),
         Inbound.SaveFile m => host.SaveFile(m),

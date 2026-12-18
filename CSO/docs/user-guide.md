@@ -2260,7 +2260,7 @@ with the **✕**, the **Close** button, or **Escape**.
 
 ## Store maintenance
 
-**Maintenance…** in the ☰ menu opens a panel over the board with three parts.
+**Maintenance…** in the ☰ menu opens a panel over the board with four parts.
 
 **Store** counts what `organiser.json` holds — cards, non-Claude items, hidden and
 flagged-deleted cards — against the sessions on disk, and measures the file, the
@@ -2296,9 +2296,37 @@ A card keeps the last title the board saw for its session (`title` in
 lists rather than showing its id alone. Cards from before this build pick theirs up
 the first time the new build sees their session on disk.
 
+**Purge hidden sessions** is the one part that reaches past `organiser.json`: it
+sends the files of hidden sessions you have finished with to the Recycle Bin. It
+reads as a sentence — **Purge N hidden sessions** that are older than **[90]** days
+— with the days picked from 30, 60, 90, 120 or 180 (90 each time the app starts).
+A session counts when its card is [hidden](#hiding-and-deleting-cards) and its
+transcript hasn't changed in more than that many days; the list under the button
+shows them, oldest first, with their age, and `</>` resumes one to check it. A card
+flagged deleted, a non-Claude item and a session open in Claude Code are never
+taken.
+
+For each session, the transcript goes first, then the folders Claude Code keeps
+beside it: the sidecar folder (subagents, tool results), `file-history\<id>` and
+`session-env\<id>` under `.claude`, and its temp workspace (the scratchpad). Restore
+one from the Recycle Bin if you need it back. A card holding something you wrote
+(notes, a status or tags) stays, and moves to the Hidden panel's **Gone, hidden**
+view; the others are removed from `organiser.json`. The host checks every session
+again before it touches a file — still hidden, still old enough, not running — and
+whatever it leaves alone is listed under the button with the reason, along with any
+side folder it couldn't move. If Windows can't recycle something (a file too big
+for the Recycle Bin), it asks before deleting it for good.
+
+This is the way to clear old sessions once Claude Code's own clean-up is out of
+the way. Claude Code deletes transcripts that haven't changed in
+`cleanupPeriodDays` (30 by default, in `%UserProfile%\.claude\settings.json`), hidden
+or not, notes or not; set it high (`36500`) and nothing goes until you purge it here.
+Don't set it to `0`, which doesn't mean "never".
+
 Every removal asks first, then has the host write a snapshot of `organiser.json`
 before the cards go, and shows an **Undo** toast — so a removal can be taken back at
-once with Ctrl+Z, and later from the snapshot in `Backups\`.
+once with Ctrl+Z, and later from the snapshot in `Backups\`. Undo after a purge
+brings back the cards, not the transcripts: those are in the Recycle Bin.
 
 ## Hiding and deleting cards
 

@@ -130,11 +130,26 @@ public sealed class HostRig : IAsyncDisposable
             StoreDebounce = TimeSpan.FromMilliseconds(50),
             LiveSessionsDirectory = rig.Live,
             LiveDebounce = TimeSpan.FromMilliseconds(50),
+            // The purge deletes here: a test must never fill the machine's Recycle
+            // Bin, nor look for temp workspaces in the real %TEMP%.
+            Recycle = Delete,
+            TempRoot = rig.Dir.Sub("temp"),
         };
         if (options is not null) hostOptions = options(rig, hostOptions);
         rig.Host = await rig.Loop.InvokeAsync(() => new BoardHost(rig.StoreFile, rig.Shell, rig.Loop, hostOptions));
         if (start) await rig.Loop.InvokeAsync(rig.Host.Start);
         return rig;
+    }
+
+    /// <summary>The rig's stand-in for the Recycle Bin: deletes outright.</summary>
+    public static string? Delete(IReadOnlyList<string> paths)
+    {
+        foreach (var p in paths)
+        {
+            if (File.Exists(p)) File.Delete(p);
+            else if (Directory.Exists(p)) Directory.Delete(p, true);
+        }
+        return null;
     }
 
     /// <summary>A message from the board, handled on the loop.</summary>

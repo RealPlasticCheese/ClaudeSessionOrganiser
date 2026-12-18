@@ -4833,3 +4833,88 @@ test('a session starting or finishing updates the Live buttons\' counts, with th
   assert.equal(els.livewaiting.getAttribute('aria-label'), 'Needs you (1)');
   assert.equal(n.liveidle.textContent, '(1)');
 });
+
+// ---- Maintenance: purge hidden sessions ----
+const daysAgo = d => new Date(Date.now() - d * 86400000).toISOString();
+const card = (extra = {}) => ({ bucket: 'b0', tags: [], description: '', notes: '', hidden: true, deleted: false, ...extra });
+function purgeBoard() {
+  fresh({
+    old: card(), older: card({ notes: 'worth keeping' }), tagged: card({ tags: ['alpha'] }), status: card({ description: 'waiting on Sam' }),
+    young: card(), shown: card({ hidden: false }), deleted: card({ deleted: true }), running: card(),
+  }, [S('old', 'Old', daysAgo(100)), S('older', 'Older', daysAgo(200)), S('tagged', 'Tagged', daysAgo(95)), S('status', 'Status', daysAgo(91)),
+      S('young', 'Young', daysAgo(89)), S('shown', 'Shown', daysAgo(300)), S('deleted', 'Deleted', daysAgo(300)), S('running', 'Running', daysAgo(300))],
+  { bridge: true });
+  h.ev(`liveSessions=new Map([['running',{status:'idle'}]]); askModal=async()=>true; renderAll=()=>{}; renderMaintenance=()=>{}; showNotice=()=>{};`);
+}
+
+test('purge candidates: hidden sessions older than the days, oldest first, never deleted, shown or running ones', () => {
+  purgeBoard();
+  assert.equal(h.ev(`purgeDays`), 90);
+  assert.deepEqual(h.j(`PURGE_DAY_CHOICES`), [30, 60, 90, 120, 180]);
+  assert.deepEqual(h.j(`purgeCandidates(90).map(s=>s.id)`), ['older', 'old', 'tagged', 'status']);
+  assert.deepEqual(h.j(`purgeCandidates(120).map(s=>s.id)`), ['older']);
+  assert.deepEqual(h.j(`purgeCandidates(30).map(s=>s.id)`), ['older', 'old', 'tagged', 'status', 'young']);
+});
+
+test('purge sends a snapshot, then the ids and the days, after flushing the save the host checks against', async () => {
+  purgeBoard();
+  h.ev(`store.cards.young.hidden=true; save();`);          // a save still waiting out its debounce
+  await h.ev(`purgeHiddenSessions()`);
+  const types = h.posted().map(m => m.type);
+  assert.deepEqual(types.slice(-3), ['save', 'snapshot', 'purgeSessions']);
+  const m = h.posted().at(-1);
+  assert.deepEqual(m.ids, ['older', 'old', 'tagged', 'status']);
+  assert.equal(m.olderThanDays, 90);
+  assert.equal(h.ev(`purgeBusy`), true);
+});
+
+test('purge: a cancelled confirmation sends nothing, and no snapshot when every card stays', async () => {
+  purgeBoard();
+  h.ev(`askModal=async()=>null`);
+  await h.ev(`purgeHiddenSessions()`);
+  assert.deepEqual(h.posted().filter(m => m.type === 'purgeSessions' || m.type === 'snapshot'), []);
+  h.ev(`askModal=async()=>true; purgeDays=180;`);           // only 'older', whose card holds notes
+  await h.ev(`purgeHiddenSessions()`);
+  assert.deepEqual(h.posted().map(m => m.type).filter(t => t !== 'save'), ['purgeSessions']);
+});
+
+test('the answer removes the cards with nothing written on them, keeps the rest, and Undo brings them back', () => {
+  purgeBoard();
+  h.ev(`purgeBusy=true; onPurgeSessions({olderThanDays:90, purged:['old','older','tagged','status'], skipped:[{id:'young',reason:'r'}], leftovers:[]})`);
+  assert.equal(h.ev(`'old' in store.cards`), false);
+  for (const id of ['older', 'tagged', 'status', 'young']) assert.equal(h.ev(`'${id}' in store.cards`), true, id);
+  assert.equal(h.ev(`store.cards.young.hidden`), true);    // left alone by the host: still hidden, as it was
+  assert.equal(h.ev(`purgeBusy`), false);
+  assert.deepEqual(h.j(`purgeLast`), { days: 90, purged: 4, skipped: [{ id: 'young', reason: 'r' }], leftovers: [] });
+  h.ev(`undo()`);
+  assert.equal(h.ev(`store.cards.old.hidden`), true);
+});
+
+test('the answer leaves every card alone when the host purged nothing', () => {
+  purgeBoard();
+  const before = h.j(`Object.keys(store.cards).sort()`);
+  h.ev(`onPurgeSessions({olderThanDays:90, purged:[], skipped:[{id:'old',reason:'the transcript did not go to the Recycle Bin: Access is denied'}], leftovers:[]})`);
+  assert.deepEqual(h.j(`Object.keys(store.cards).sort()`), before);
+  assert.equal(h.ev(`undoStack.length`), 0);
+});
+
+test('a purged session drops off the list at once, before the held rescan, and counts again if it comes back', () => {
+  purgeBoard();
+  h.ev(`onPurgeSessions({olderThanDays:90, purged:['older'], skipped:[], leftovers:[]})`);
+  assert.deepEqual(h.j(`purgeCandidates(90).map(s=>s.id)`), ['old', 'tagged', 'status']);     // the scan still lists it
+  h.ev(`sessions=sessions.filter(s=>s.id!=='older'); purgeCandidates(90);`);                  // the rescan lands
+  assert.equal(h.ev(`purgedIds.has('older')`), false);
+  h.ev(`sessions.push(${JSON.stringify(S('older', 'Older', daysAgo(200)))})`);               // restored from the Recycle Bin
+  assert.deepEqual(h.j(`purgeCandidates(90).map(s=>s.id)`), ['older', 'old', 'tagged', 'status']);
+});
+
+test('the confirmation names the cards that go in plain words', async () => {
+  purgeBoard();
+  let asked;
+  h.ctx.__ask = a => { asked = a; return true; };
+  h.ev(`askModal=async a=>__ask(a); purgeDays=180;`);
+  h.ev(`store.cards.older.notes=''`);
+  await h.ev(`purgeHiddenSessions()`);
+  assert.equal(asked.title, 'Purge 1 hidden session older than 180 days?');
+  assert.match(asked.body, /Its card is removed/);
+});

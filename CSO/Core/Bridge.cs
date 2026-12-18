@@ -50,6 +50,7 @@ public static class Msg
     public const string OpenStoreFolder = "openStoreFolder";
     public const string OpenUrl = "openUrl";
     public const string OpenVsCode = "openVsCode";
+    public const string PurgeSessions = "purgeSessions";
     public const string Ready = "ready";
     public const string Refresh = "refresh";
     public const string RefreshUsage = "refreshUsage";
@@ -79,6 +80,7 @@ public static class Push
     public const string ImageSaved = "imageSaved";
     public const string Live = "live";
     public const string Notice = "notice";
+    public const string PurgeSessions = "purgeSessions";
     public const string Sessions = "sessions";
     public const string State = "state";
     public const string StoreStats = "storeStats";

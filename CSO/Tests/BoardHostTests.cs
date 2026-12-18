@@ -396,6 +396,47 @@ public class BoardHostTests
         Assert.StartsWith("Snapshot written: ", Text(notice, "text"));
     }
 
+    [Fact]
+    public async Task PurgeSessions_removes_old_hidden_sessions_and_answers_before_the_rescan()
+    {
+        var (old, young, shown) = (Guid.NewGuid().ToString(), Guid.NewGuid().ToString(), Guid.NewGuid().ToString());
+        await using var rig = await HostRig.StartAsync(seed: s =>
+        {
+            s.Cards[old] = new CardState { Hidden = true };
+            s.Cards[young] = new CardState { Hidden = true, Notes = "keep me" };
+            s.Cards[shown] = new CardState();
+        });
+        foreach (var id in new[] { old, young, shown })
+            new TranscriptBuilder().User("q", "2026-01-01T10:00:00.000Z").Assistant("a", "2026-01-01T10:00:05.000Z").WriteTo(rig.Sessions, id);
+        var now = rig.Clock.GetUtcNow().UtcDateTime;
+        File.SetLastWriteTimeUtc(Path.Combine(rig.Sessions, old + ".jsonl"), now.AddDays(-91));
+        File.SetLastWriteTimeUtc(Path.Combine(rig.Sessions, shown + ".jsonl"), now.AddDays(-91));
+        File.SetLastWriteTimeUtc(Path.Combine(rig.Sessions, young + ".jsonl"), now.AddDays(-89));
+        var sidecar = Directory.CreateDirectory(Path.Combine(rig.Sessions, old, "subagents")).Parent!.FullName;
+        await rig.ReadyAsync();
+        var mark = rig.Shell.Mark();
+
+        await rig.Send(new { type = Msg.PurgeSessions, ids = new[] { old, young, shown }, olderThanDays = 90 });
+
+        var answer = await rig.Shell.WaitFor(Push.PurgeSessions, since: mark);
+        Assert.Equal(new[] { old }, answer.GetProperty("purged").EnumerateArray().Select(e => e.GetString()));
+        Assert.Equal(new[] { young, shown }, answer.GetProperty("skipped").EnumerateArray().Select(e => Text(e, "id")));
+        Assert.False(File.Exists(Path.Combine(rig.Sessions, old + ".jsonl")));
+        Assert.False(Directory.Exists(sidecar));
+        Assert.True(File.Exists(Path.Combine(rig.Sessions, young + ".jsonl")));
+        Assert.True(File.Exists(Path.Combine(rig.Sessions, shown + ".jsonl")));
+
+        // The rescan follows the answer, without the purged session — never ahead of
+        // it (a scan the earlier writes set off may land either side, still holding
+        // it). The cards are the board's to change, so the host's store keeps all three.
+        static List<string?> Ids(JsonElement scan) => scan.GetProperty("sessions").EnumerateArray().Select(e => Text(e, "id")).ToList();
+        var answeredAt = rig.Shell.Posts.Select((p, i) => (p.Type, i)).First(x => x.i >= mark && x.Type == Push.PurgeSessions).i;
+        var scan = await rig.Shell.WaitFor(Push.Sessions, s => !Ids(s).Contains(old), since: answeredAt);
+        Assert.Contains(young, Ids(scan));
+        Assert.All(rig.Shell.Posts.Take(answeredAt).Skip(mark).Where(p => p.Type == Push.Sessions), p => Assert.Contains(old, Ids(p.Payload)));
+        Assert.True((await rig.StoreCopy()).Cards.ContainsKey(old));
+    }
+
     // ---- The title and the usage poll -------------------------------------------
 
     [Fact]
